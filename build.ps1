@@ -1000,6 +1000,10 @@ function Build-NuGetPackage {
     [System.IO.File]::WriteAllText($nuspecPath, $nuspecContent, [System.Text.Encoding]::UTF8)
 
     $nupkgOutput = Join-Path $OutputDir "CimianTools-$Architecture-$($Version.Semantic).nupkg"
+    # nuget pack names the file with the normalized version, which drops leading
+    # zeros from each part (26.10.8.0241 becomes 26.10.8.241). Look for that name
+    # so the nuget.exe path finds its own output before 10:00.
+    $nupkgVersion = ($Version.Semantic -split '\.' | ForEach-Object { if ($_ -match '^\d+$') { [string][long]$_ } else { $_ } }) -join '.'
 
     # Method 1: Try using nuget.exe directly (simplest, most reliable)
     if (Test-Command "nuget") {
@@ -1010,7 +1014,7 @@ function Build-NuGetPackage {
             Pop-Location
 
             $nugetExitCode = $LASTEXITCODE
-            $packedOutput = Join-Path $OutputDir "CimianTools-$Architecture.$($Version.Semantic).nupkg"
+            $packedOutput = Join-Path $OutputDir "CimianTools-$Architecture.$nupkgVersion.nupkg"
             if ($nugetExitCode -eq 0 -and (Test-Path $packedOutput)) {
                 Move-Item -LiteralPath $packedOutput -Destination $nupkgOutput -Force
             }
