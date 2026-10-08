@@ -139,7 +139,9 @@ public class ManifestService
         {
             throw new UnauthorizedAccessException(Cimian.Core.Services.ManagedInstallsSecurity.ConfigNeedsElevation);
         }
-        return YamlUtils.Deserializer.Deserialize<CimianConfig>(yaml);
+        var config = YamlUtils.Deserializer.Deserialize<CimianConfig>(yaml) ?? new CimianConfig();
+        config.RepoPath = RepoPathConfig.Read(yaml);
+        return config;
     }
 
     private List<string> GetOrCreateSection(PackageManifest manifest, ManifestSection section)
