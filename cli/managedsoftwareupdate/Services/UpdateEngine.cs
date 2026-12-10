@@ -765,9 +765,9 @@ public class UpdateEngine : IDisposable
                     {
                         deferReason = "unattended_uninstall is false";
                     }
-                    else if (WouldInterruptUser(item))
+                    else if (WouldInterruptUser(item, removal: true))
                     {
-                        deferReason = $"restart_action '{item.RestartAction}' would interrupt the active user";
+                        deferReason = $"restart_action '{item.EffectiveRestartAction(removal: true)}' would interrupt the active user";
                     }
 
                     if (deferReason != null)
@@ -2486,18 +2486,20 @@ public class UpdateEngine : IDisposable
         {
             LogSuccess($"Removed: {item.Name}");
             
-            // Track restart_action for uninstalls (Munki parity)
-            if (RequiresRestart(item))
+            // Track the removal restart action (Munki parity: requiresRestartForUninstall
+            // prefers RestartActionForUninstall and falls back to RestartAction)
+            var removalAction = item.EffectiveRestartAction(removal: true);
+            if (RequiresRestart(removalAction))
             {
                 _restartNeeded = true;
-                LogInfo($"Restart required after removing {item.Name} (restart_action: {item.RestartAction})");
-                _sessionLogger?.Log("INFO", $"Restart required: {item.Name} (restart_action: {item.RestartAction})");
+                LogInfo($"Restart required after removing {item.Name} (restart_action: {removalAction})");
+                _sessionLogger?.Log("INFO", $"Restart required: {item.Name} (restart_action: {removalAction})");
             }
-            else if (RequiresLogout(item))
+            else if (RequiresLogout(removalAction))
             {
                 _logoutNeeded = true;
-                LogInfo($"Logout required after removing {item.Name} (restart_action: {item.RestartAction})");
-                _sessionLogger?.Log("INFO", $"Logout required: {item.Name} (restart_action: {item.RestartAction})");
+                LogInfo($"Logout required after removing {item.Name} (restart_action: {removalAction})");
+                _sessionLogger?.Log("INFO", $"Logout required: {item.Name} (restart_action: {removalAction})");
             }
 
             installedItems.RemoveAll(i => string.Equals(i, item.Name, StringComparison.OrdinalIgnoreCase));
@@ -3736,6 +3738,7 @@ public class UpdateEngine : IDisposable
                         if (removalPending)
                         {
                             var item = BuildInstallInfoItem(mi.Name, cat);
+                            item.RestartAction = cat?.EffectiveRestartAction(removal: true);
                             item.Status = "will-be-removed";
                             item.WillBeRemoved = true;
                             item.Installed = true;
@@ -4112,15 +4115,14 @@ public class UpdateEngine : IDisposable
     /// Checks whether a catalog item's RestartAction indicates a reboot is needed.
     /// Matches Munki's restartAction handling: "RequireRestart" and "RecommendRestart" both trigger reboot.
     /// </summary>
-    private static bool RequiresRestart(CatalogItem item)
-    {
-        return item.RestartAction is "RequireRestart" or "RecommendRestart";
-    }
+    private static bool RequiresRestart(CatalogItem item) => RequiresRestart(item.RestartAction);
 
-    private static bool RequiresLogout(CatalogItem item)
-    {
-        return item.RestartAction is "RequireLogout";
-    }
+    private static bool RequiresRestart(string? restartAction) =>
+        restartAction is "RequireRestart" or "RecommendRestart";
+
+    private static bool RequiresLogout(CatalogItem item) => RequiresLogout(item.RestartAction);
+
+    private static bool RequiresLogout(string? restartAction) => restartAction is "RequireLogout";
 
     /// <summary>
     /// True for any restart_action that would disrupt an active user session
@@ -4128,9 +4130,9 @@ public class UpdateEngine : IDisposable
     /// decisions; do NOT use it to drive PerformLogoutAction/PerformRestartAction,
     /// which honour only the stricter Require* variants.
     /// </summary>
-    private static bool WouldInterruptUser(CatalogItem item)
+    private static bool WouldInterruptUser(CatalogItem item, bool removal = false)
     {
-        return item.RestartAction is "RequireRestart" or "RecommendRestart"
+        return item.EffectiveRestartAction(removal) is "RequireRestart" or "RecommendRestart"
             or "RequireLogout" or "RecommendLogout";
     }
 

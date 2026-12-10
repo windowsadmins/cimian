@@ -208,6 +208,9 @@ public class PkgsInfo
     [YamlMember(Alias = "version_script")]
     public string? VersionScript { get; set; }
 
+    [YamlMember(Alias = "restart_action_for_uninstall")]
+    public string? RestartActionForUninstall { get; set; }
+
     [YamlMember(Alias = "restart_action")]
     public string? RestartAction { get; set; }
 

@@ -561,6 +561,17 @@ public class CatalogItem
     [YamlMember(Alias = "restart_action")]
     public string? RestartAction { get; set; }
 
+    /// <summary>
+    /// restart_action to apply when this item is removed rather than installed.
+    /// Falls back to <see cref="RestartAction"/> when unset (Munki's RestartActionForUninstall).
+    /// </summary>
+    [YamlMember(Alias = "restart_action_for_uninstall")]
+    public string? RestartActionForUninstall { get; set; }
+
+    /// <summary>The restart_action that applies to an install, or to a removal when <paramref name="removal"/> is true.</summary>
+    public string? EffectiveRestartAction(bool removal) =>
+        removal && !string.IsNullOrEmpty(RestartActionForUninstall) ? RestartActionForUninstall : RestartAction;
+
     /// <summary>Per-item override of the fleet InstallerTimeout, in seconds, for payloads that legitimately run long.</summary>
     [YamlMember(Alias = "installer_timeout")]
     public int? InstallerTimeout { get; set; }
