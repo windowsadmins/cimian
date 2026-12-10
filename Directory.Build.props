@@ -52,7 +52,7 @@
     <PackageReference Include="Serilog.Sinks.Console" Version="6.1.1" />
     <PackageReference Include="Serilog.Sinks.File" Version="6.0.0" />
     <PackageReference Include="Serilog.Sinks.EventLog" Version="4.0.0" />
-    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.0" />
     <!-- Pin the cryptography dependencies to the December 2026 security fixes (.NET 10.0.16). -->
     <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.16" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
