@@ -17,6 +17,8 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+    <!-- Test-only: authors fixture MSIs with summary information. The shipped tools read MSIs through Cimian.Core.Msi. -->
+    <PackageReference Include="WixToolset.Dtf.WindowsInstaller" Version="5.0.2" />
     <PackageReference Include="Moq" Version="4.21.0" />
     <PackageReference Include="FluentAssertions" Version="6.12.2" />
   </ItemGroup>

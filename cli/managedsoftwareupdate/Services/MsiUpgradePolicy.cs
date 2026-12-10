@@ -1,5 +1,5 @@
 using Cimian.Core.Services;
-using WixToolset.Dtf.WindowsInstaller;
+using Cimian.Core.Msi;
 
 namespace Cimian.CLI.managedsoftwareupdate.Services;
 
@@ -21,25 +21,25 @@ internal static class MsiUpgradePolicy
         if (HasExplicitMaintenanceOrInstanceArguments(configuredArguments))
             return new(Array.Empty<string>());
 
-        using var database = new Database(msiPath, DatabaseOpenMode.ReadOnly);
-        var productCode = database.ExecuteScalar(
-            "SELECT `Value` FROM `Property` WHERE `Property` = 'ProductCode'") as string;
-        var packageVersion = database.ExecuteScalar(
-            "SELECT `Value` FROM `Property` WHERE `Property` = 'ProductVersion'") as string;
-        if (!Guid.TryParse(productCode, out _))
+        string? productCode, packageVersion;
+        using (var database = MsiDatabase.OpenReadOnly(msiPath))
+        {
+            productCode = database.GetProperty("ProductCode");
+            packageVersion = database.GetProperty("ProductVersion");
+        }
+        if (productCode == null || !Guid.TryParse(productCode, out _))
             return new(Array.Empty<string>());
 
         // Query the package's actual ProductCode, not a related UpgradeCode
         // product: a different-product major upgrade must use normal /i.
-        var installation = new ProductInstallation(productCode);
-        if (!installation.IsInstalled)
+        if (!MsiProducts.IsInstalled(productCode))
             return new(Array.Empty<string>());
 
         var arguments = GetAdditionalArguments(productCode, packageVersion,
-            installation.ProductCode, installation["VersionString"], configuredArguments);
+            productCode, MsiProducts.GetProductInfo(productCode, "VersionString"), configuredArguments);
         // SourceList retains the original MSI basename even after its product
         // version changes. Read it only for the exact-product update path.
-        return new(arguments, arguments.Count > 0 ? installation["PackageName"] : null);
+        return new(arguments, arguments.Count > 0 ? MsiProducts.GetProductInfo(productCode, "PackageName") : null);
     }
 
     internal static IReadOnlyList<string> GetAdditionalArguments(
