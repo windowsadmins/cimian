@@ -23,6 +23,13 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "System.*"
         update-types: ["version-update:semver-major"]
+      # CommunityToolkit.Mvvm 8.4.1+ needs Windows SDK projection 10.0.19041.56,
+      # newer than the .NET 10 SDK supplies.
+      - dependency-name: "CommunityToolkit.Mvvm"
+        versions: [">= 8.4.1"]
+      # Serilog.Extensions.* majors follow the .NET major (11.x needs .NET 11).
+      - dependency-name: "Serilog.Extensions.*"
+        update-types: ["version-update:semver-major"]
       # PowerShell 7.7 is built on .NET 11.
       - dependency-name: "Microsoft.PowerShell.SDK"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
@@ -45,7 +52,10 @@ updates:
         exclude-patterns:
           - "Microsoft.NET.Test.Sdk"
           - "Microsoft.WindowsAppSDK"
+      # Major versions open their own PRs, so one breaking package does not
+      # hold back the rest of the group.
       other-nuget:
+        update-types: ["minor", "patch"]
         patterns:
           - "*"
         exclude-patterns:
