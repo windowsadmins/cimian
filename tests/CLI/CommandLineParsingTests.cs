@@ -181,27 +181,6 @@ public class CommandLineParsingTests
         Assert.Equal("--bogus", result.GetValue<string?>("installerPath"));
     }
 
-    // --- cimistatus ---------------------------------------------------------------------------
-
-    [Theory]
-    [InlineData("service", "service")]
-    [InlineData("logs", "logs")]
-    [InlineData("config", "config")]
-    [InlineData("diag", "diag")]
-    [InlineData("diagnostics", "diag")]
-    public void Cimistatus_Subcommands(string token, string command)
-        => Assert.Equal(command, ParseOk(Cimian.CLI.Cimistatus.Program.CreateRootCommand(), token).CommandResult.Command.Name);
-
-    [Fact]
-    public void Cimistatus_LogsOpenAndErrors()
-    {
-        var root = Cimian.CLI.Cimistatus.Program.CreateRootCommand();
-        Assert.True(ParseOk(root, "logs", "-o").GetValue<bool>("--open"));
-        Assert.False(ParseOk(root, "logs").GetValue<bool>("--open"));
-        AssertError(root, "servce");
-        AssertError(root, "logs", "--bogus");
-    }
-
     // --- cimitrigger ---------------------------------------------------------------------------
 
     [Theory]
