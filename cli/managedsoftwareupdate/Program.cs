@@ -537,11 +537,12 @@ public class Program
         Console.WriteLine("Cleaning Cimian Cache");
         Console.WriteLine("════════════════════════════");
 
-        // %ProgramData%\ManagedInstalls\Cache. This used to build its own
-        // %ProgramData%\Cimian\Cache, which is not where the cache has ever been, so
-        // the command found no directory, reported nothing to clean and exited 0 while
-        // the real cache kept growing.
-        return CleanCacheDirectory(CimianPaths.CacheDir);
+        // Clean the cache the client actually downloads into: the configured CachePath,
+        // after LoadConfig has constrained it (anything unsafe falls back to
+        // %ProgramData%\ManagedInstalls\Cache), so this never deletes outside a cache.
+        var config = new ConfigurationService().LoadConfig();
+        Console.WriteLine($"Cache Path: {config.CachePath}");
+        return CleanCacheDirectory(config.CachePath);
     }
 
     /// <summary>
