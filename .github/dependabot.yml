@@ -17,7 +17,6 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "WixToolset.*"
         update-types: ["version-update:semver-major"]
-      - dependency-name: "System.CommandLine"
       # The 11.x runtime packages need .NET 11; Cimian targets .NET 10, so take
       # only 10.0 patches until the target framework moves.
       - dependency-name: "Microsoft.Extensions.*"
