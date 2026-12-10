@@ -1,5 +1,5 @@
 using System.Security.Cryptography;
-using WixToolset.Dtf.WindowsInstaller;
+using Cimian.Core.Msi;
 
 namespace Cimian.CLI.managedsoftwareupdate.Services;
 
@@ -18,12 +18,11 @@ internal static class MsiSourceStaging
         ValidatePackageName(registeredName);
         // Relocating an MSI must not separate it from external cabinets or loose
         // files. Reject an unsafe relocation before invoking Windows Installer.
-        using (var database = new Database(packagePath, DatabaseOpenMode.ReadOnly))
+        using (var database = MsiDatabase.OpenReadOnly(packagePath))
         {
-            if (database.Tables.Contains("Media"))
+            if (database.TableExists("Media"))
             {
                 using var view = database.OpenView("SELECT `Cabinet` FROM `Media`");
-                view.Execute();
                 while (view.Fetch() is { } row)
                 {
                     using (row)
@@ -34,11 +33,10 @@ internal static class MsiSourceStaging
                     }
                 }
             }
-            if (database.Tables.Contains("File"))
+            if (database.TableExists("File"))
             {
-                var compressedByDefault = (database.SummaryInfo.WordCount & 2) != 0;
+                var compressedByDefault = (database.GetSummaryWordCount() & 2) != 0;
                 using var view = database.OpenView("SELECT `Attributes` FROM `File`");
-                view.Execute();
                 while (view.Fetch() is { } row)
                 {
                     using (row)

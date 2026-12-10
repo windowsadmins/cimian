@@ -68,6 +68,23 @@ public sealed class MsiDatabase : IDisposable
         return record?.GetString(1);
     }
 
+    /// <summary>
+    /// The summary information Word Count (PID_WORDCOUNT): bit 1 set means files
+    /// are compressed by default, bit 0 short file names. 0 when it is not set.
+    /// </summary>
+    public int GetSummaryWordCount()
+    {
+        MsiNative.Check(MsiNative.MsiGetSummaryInformationW(_handle, null, 0, out var summary));
+        using (summary)
+        {
+            uint length = 0;
+            var result = MsiNative.MsiSummaryInfoGetPropertyW(
+                summary, MsiNative.PID_WORDCOUNT, out var dataType, out var value, IntPtr.Zero, null, ref length);
+            MsiNative.Check(result);
+            return dataType == MsiNative.VT_I4 ? value : 0;
+        }
+    }
+
     /// <summary>The value of a Property table row, or null when the property is not set.</summary>
     public string? GetProperty(string name) =>
         ExecuteScalar("SELECT `Value` FROM `Property` WHERE `Property` = ?", name);
@@ -211,6 +228,20 @@ internal static class MsiNative
 
     [DllImport("msi.dll", ExactSpelling = true)]
     public static extern uint MsiCloseHandle(IntPtr handle);
+
+    public const uint PID_WORDCOUNT = 15;
+    public const uint VT_I4 = 3;
+    public const int INSTALLSTATE_DEFAULT = 5;
+
+    [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern uint MsiGetSummaryInformationW(MsiHandle database, string? databasePath, uint updateCount, out MsiHandle summaryInfo);
+
+    [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern uint MsiSummaryInfoGetPropertyW(MsiHandle summaryInfo, uint property, out uint dataType,
+        out int integerValue, IntPtr fileTime, StringBuilder? value, ref uint length);
+
+    [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern int MsiQueryProductStateW(string productCode);
 
     [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     public static extern uint MsiEnumRelatedProductsW(string upgradeCode, uint reserved, uint index, StringBuilder productCode);

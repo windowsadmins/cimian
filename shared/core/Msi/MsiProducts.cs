@@ -36,6 +36,10 @@ public static class MsiProducts
     public static System.Version? GetProductVersion(string productCode) =>
         ParseVersion(GetProductInfo(productCode, "VersionString"));
 
+    /// <summary>True when the product is installed for this machine or user (INSTALLSTATE_DEFAULT).</summary>
+    public static bool IsInstalled(string productCode) =>
+        MsiNative.MsiQueryProductStateW(productCode) == MsiNative.INSTALLSTATE_DEFAULT;
+
     /// <summary>An installed product's property, or null when it cannot be read.</summary>
     public static string? GetProductInfo(string productCode, string property)
     {
