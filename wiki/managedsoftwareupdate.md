@@ -82,7 +82,7 @@ every install and uninstall in a session succeeded.
 | `--postflight-only` | — | — | off | Run only the postflight script, then exit. |
 | `--cache-status` | — | — | off | Print cache path, file count, total size, oldest file, corrupt-file count, and the `UseCache` and `CacheRetentionDays` settings, then exit. |
 | `--validate-cache` | — | — | off | Validate cache integrity, delete corrupt files, then exit. |
-| `--clean-cache` | — | — | off | Delete everything under the cache directory and prune empty directories, then exit. |
+| `--clean-cache` | — | — | off | Delete everything under the configured cache directory and prune empty directories, then exit. |
 | `--clear-loop` | — | item name or `all` | none | Clear loop suppression for one item, or for every item, then exit. |
 | `--loop-status` | — | — | off | Print loop-guard diagnostics for each suppressed item, then exit. |
 | `--selfupdate-status` | — | — | off | Show self-update status and exit. |

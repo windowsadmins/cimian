@@ -28,8 +28,8 @@ program, which fails in a way that does not obviously point at the typo. Recogni
 are: `msi`, `exe`, `msix`, `appx`, `powershell`, `ps1`, `nupkg`, `chocolatey`, `nopkg` and
 `script`.
 
-Two behaviours are shared across every type. Exit codes `0` and `3010` always count as
-success, `3010` additionally noting that a reboot is required; you can add more with
+Two behaviours are shared across every type. Exit codes `0`, `3010` and `1641` always count as
+success, `3010` additionally noting that a reboot is required and `1641` that the installer has started one; you can add more with
 `installer.success_codes`. And a preinstall script that exits non-zero fails the install
 before the installer runs, while a postinstall script that exits non-zero only logs a warning.
 

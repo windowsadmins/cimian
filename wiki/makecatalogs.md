@@ -21,7 +21,7 @@ makecatalogs [--repo_path <path>] [--skip_payload_check] [--hash_check]
 |---|---|---|---|
 | `--repo_path` | `-repo_path`, `-r` | from config | Path to the repo. |
 | `--skip_payload_check` | `-s` | off | Do not check that installer and uninstaller files exist. |
-| `--hash_check` | — | off | Also compare each payload's MD5 hash against the pkgsinfo. Slow on a large repo. Size is checked without it. |
+| `--hash_check` | — | off | Also compare each payload's SHA-256 hash against the pkgsinfo. Slow on a large repo. Size is checked without it. |
 | `--silent` | `-q` | off | Suppress the per-item and per-catalog progress lines and the stale-catalog warning. Other warnings and errors still print. |
 | `--tolerate_parse_errors` | — | off | Write catalogs and exit 0 even when some pkgsinfo failed to parse. |
 | `-V` | — | — | Print `makecatalogs version <n>` and exit. |
@@ -34,13 +34,10 @@ older tooling.
 ## Finding the repo
 
 With `--repo_path` given, that path is used. Without it, `makecatalogs` reads the
-`repo_path` key from `%ProgramData%\ManagedInstalls\Config.yaml`. If that file
-does not exist, cannot be parsed, or has no `repo_path`, the tool prints an error
+`RepoPath` key from `%ProgramData%\ManagedInstalls\Config.yaml`, the key
+`cimiimport --config` writes. The older lower-case `repo_path` is still read. If that file
+does not exist, cannot be parsed, or sets neither key, the tool prints an error
 and exits 1 — it never guesses a default.
-
-The key must be spelled `repo_path`. `cimiimport --config` writes `RepoPath`, which
-`makecatalogs` does not read, so a configuration created only by `cimiimport` still needs
-`--repo_path` here.
 
 ```
 makecatalogs --repo_path C:\CimianRepo
@@ -49,8 +46,10 @@ makecatalogs --repo_path C:\CimianRepo
 ## What it reads
 
 `makecatalogs` walks `<repo>\pkgsinfo` recursively and reads every file with a
-`.yaml` extension. Files with any other extension — including `.yml`, `.plist`
-and `.json` — are ignored entirely, silently. Subdirectory layout under
+`.yaml` or `.yml` extension. Files with any other extension — including `.plist`
+and `.json` — are ignored entirely, silently. Any file or folder whose name starts
+with a dot is skipped, which keeps the `._name.yaml` sidecar files a Mac writes when
+it mounts the repository over SMB out of the catalogs. Subdirectory layout under
 `pkgsinfo\` is free: directories are for your convenience and have no meaning to
 the tool.
 
@@ -107,9 +106,9 @@ stat call, so this costs nothing measurable even on a large repository.
 This reads every payload in full, so it is slow on a large repository and is off
 by default.
 
-Note that the digest `--hash_check` computes is MD5, while `installer.hash` holds
-the SHA-256 the client verifies on download. Every hashed item therefore reports
-a mismatch, and the flag currently finds nothing real.
+The digest is SHA-256, the same one `installer.hash` holds and the client
+verifies on download, so a mismatch means the payload on disk is not the file the
+pkgsinfo describes.
 
 ### What these checks do *not* do
 
@@ -289,8 +288,8 @@ where the file sits on disk.
 
 ## Limitations
 
-- Only `.yaml` files under `pkgsinfo\` are read. A pkgsinfo saved as `.yml` is
-  ignored with no message.
+- Only `.yaml` and `.yml` files under `pkgsinfo\` are read, and dotfiles and dot
+  folders are skipped.
 - Duplicate `name` + `version` pairs are never detected.
 - Payload, hash and size failures do not affect the exit code, so an automated
   run passes with missing installers.

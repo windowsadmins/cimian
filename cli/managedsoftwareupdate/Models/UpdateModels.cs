@@ -14,6 +14,20 @@ public class CimianConfig
     [YamlMember(Alias = "ClientIdentifier")]
     public string ClientIdentifier { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Where client_resources zips are downloaded from, as in Munki's setting of the same
+    /// name. Unset means <c>SoftwareRepoURL/client_resources</c>.
+    /// </summary>
+    [YamlMember(Alias = "ClientResourceURL")]
+    public string? ClientResourceURL { get; set; }
+
+    /// <summary>
+    /// The client_resources zip to use ahead of the identity-based names, as in Munki's
+    /// setting of the same name. <c>.zip</c> is added when it has no extension.
+    /// </summary>
+    [YamlMember(Alias = "ClientResourcesFilename")]
+    public string? ClientResourcesFilename { get; set; }
+
     [YamlMember(Alias = "CachePath")]
     public string CachePath { get; set; } = CimianPaths.CacheDir;
 
@@ -65,12 +79,21 @@ public class CimianConfig
     /// <summary>
     /// Extra headers sent with every request, each written "Name: value" as in Munki's
     /// setting of the same name. A request that is redirected carries them to the other
-    /// host too. Authorization comes from AuthToken, AuthUser and AuthPassword, and
-    /// User-Agent is fixed, so neither can be set here.
+    /// host too, unless AdditionalHttpHeadersHttpsOnly is set. Authorization comes from
+    /// AuthToken, AuthUser and AuthPassword, and User-Agent is fixed, so neither can be
+    /// set here.
     /// </summary>
     [YamlMember(Alias = "AdditionalHttpHeaders")]
     [YamlConverter(typeof(HeaderListConverter))]
     public List<string> AdditionalHttpHeaders { get; set; } = new();
+
+    /// <summary>
+    /// When true, the repository credential and AdditionalHttpHeaders are sent only on https
+    /// requests; a plain http request goes without them. Off by default, as in Munki's
+    /// setting of the same name.
+    /// </summary>
+    [YamlMember(Alias = "AdditionalHttpHeadersHttpsOnly")]
+    public bool AdditionalHttpHeadersHttpsOnly { get; set; }
 
     [YamlMember(Alias = "InstallerTimeout")]
     public int InstallerTimeout { get; set; } = 900; // 15 minutes default
@@ -347,6 +370,14 @@ public class ConditionalItem
 
     [YamlMember(Alias = "optional_installs")]
     public List<string> OptionalInstalls { get; set; } = new();
+
+    /// <summary>
+    /// Conditional items evaluated only when this item's condition matches, as Munki
+    /// allows. Without this property the key was dropped on load and nested items
+    /// never ran.
+    /// </summary>
+    [YamlMember(Alias = "conditional_items")]
+    public List<ConditionalItem> ConditionalItems { get; set; } = new();
 }
 
 /// <summary>
@@ -381,6 +412,12 @@ public class ManifestItem
     /// way to tell user intent from admin intent after the merge.
     /// </summary>
     public bool IsSelfServe { get; set; }
+
+    /// <summary>
+    /// True when a Self Service removal request turned this offered optional item into an
+    /// uninstall. The engine still checks it is in the catalog, removable and installed.
+    /// </summary>
+    public bool IsSelfServeRemoval { get; set; }
     public string InstallerLocation { get; set; } = string.Empty;
     public List<string> SupportedArch { get; set; } = new();
     public List<string> ManagedInstalls { get; set; } = new();
@@ -809,7 +846,7 @@ public class InstallerInfo
     /// </summary>
     [YamlMember(Alias = "flags")]
     public List<string> Flags { get; set; } = new();
-    /// <summary>Additional process exit codes to treat as a successful install, beyond 0 and 3010 (e.g. an installer that returns 2 for "installed, reboot recommended").</summary>
+    /// <summary>Additional process exit codes to treat as a successful install, beyond 0, 3010 and 1641 (e.g. an installer that returns 2 for "installed, reboot recommended").</summary>
     [YamlMember(Alias = "success_codes")]
     public List<int>? SuccessCodes { get; set; }
 

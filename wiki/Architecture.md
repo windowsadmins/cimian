@@ -46,13 +46,8 @@ executable all share a name.
 | `gui/CimianStatus` | `cimistatus.exe` |
 | `gui/ManagedSoftwareCenter` | `Managed Software Center.exe` |
 
-Two projects declare the assembly name `cimistatus`: the WPF application under
-`gui/CimianStatus`, and a small status-reporting console program under
-`cli/cimistatus`. `build.ps1` maps the tool name `cimistatus` to `gui/CimianStatus`,
-so the WPF application is what ships as
-`C:\Program Files\Cimian\cimistatus.exe`. `cli/cimistatus` is compiled by a
-solution build but is never published into a release. Do not assume a change there
-reaches an installed machine.
+`gui/CimianStatus` is the WPF project behind `cimistatus.exe`, so its project name and
+its executable name differ. `build.ps1` maps the tool name `cimistatus` to it.
 
 Every project targets `net10.0-windows` and publishes self-contained, so a managed
 machine needs no .NET runtime installed. The two graphical projects target
@@ -123,10 +118,9 @@ The dependency direction is strictly one way: `Core` depends on nothing of Cimia
   [Command-Line Tools](Command-Line-Tools) notes. Match the parser already in the
   tool you are editing rather than introducing a third.
 
-`Cimian.Infrastructure` also carries package references to the AWS S3 and Azure
-Blob SDKs and to Polly. No source file in the repository uses any of them, and the
-cloud and proxy configuration classes in `Cimian.Core.Models.Configuration` are
-never instantiated. Treat all of that as dead weight, not as a supported feature.
+`Cimian.Infrastructure` still lists Polly as a package reference, but no source file
+uses it. Cimian has no cloud storage SDK and no proxy configuration; the client
+fetches from the repository over HTTP or HTTPS.
 
 ## How the pieces talk at runtime
 
@@ -186,10 +180,6 @@ cancels the run. `cimistatus` does not understand `itemStatus`, so per-item
 lifecycle detail appears only in Managed Software Center. Neither `quit` nor a
 dropped connection closes `cimistatus`; it pins progress at 100% and waits for the
 user.
-
-Managed Software Center also contains a named-pipe client for a pipe called
-`CimianProgress`. It is not registered in dependency injection and nothing
-references it. The pipe does not exist at runtime; ignore it.
 
 ### File-based coupling
 

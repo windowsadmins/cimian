@@ -16,8 +16,10 @@ public static class CimianHttpClientFactory
 {
     /// <summary>
     /// Creates an HttpClient configured with authentication, optional client certificates and
-    /// the AdditionalHttpHeaders setting.
-    /// Auth priority: DPAPI registry → Bearer token → Basic auth.
+    /// the AdditionalHttpHeaders setting. With AdditionalHttpHeadersHttpsOnly set, the
+    /// credential and the additional headers go only on https requests.
+    /// A certificate file is loaded once per process and shared by every client; see
+    /// <see cref="SharedClientCertificate"/>.
     /// </summary>
     public static HttpClient CreateHttpClient(CimianConfig config, TimeSpan? timeout = null)
     {
@@ -45,51 +47,73 @@ public static class CimianHttpClientFactory
             }
         }
 
-        var client = new HttpClient(handler)
+        var authorization = GetAuthorization(config);
+        var additionalHeaders = ParseAdditionalHeaders(config);
+
+        // https-only: the credential and additional headers are attached per request, and
+        // only over https, so a plain http request (a local caching server on port 80, say)
+        // never carries them.
+        var httpsOnly = config.AdditionalHttpHeadersHttpsOnly
+            && (authorization != null || additionalHeaders.Count > 0);
+        HttpMessageHandler pipeline = httpsOnly
+            ? new HttpsOnlyHeadersHandler(authorization, additionalHeaders, handler)
+            : handler;
+
+        var client = new HttpClient(pipeline)
         {
             Timeout = timeout ?? TimeSpan.FromSeconds(60)
         };
 
-        // Auth priority: DPAPI registry → Bearer token → Basic auth
-        var authHeader = AuthService.GetAuthHeader();
-        if (!string.IsNullOrEmpty(authHeader))
-        {
-            client.DefaultRequestHeaders.Authorization =
-                new AuthenticationHeaderValue("Basic", authHeader);
-        }
-        else if (!string.IsNullOrEmpty(config.AuthToken))
-        {
-            client.DefaultRequestHeaders.Authorization =
-                new AuthenticationHeaderValue("Bearer", config.AuthToken);
-        }
-        else if (!string.IsNullOrEmpty(config.AuthUser) && !string.IsNullOrEmpty(config.AuthPassword))
-        {
-            var credentials = Convert.ToBase64String(
-                Encoding.UTF8.GetBytes($"{config.AuthUser}:{config.AuthPassword}"));
-            client.DefaultRequestHeaders.Authorization =
-                new AuthenticationHeaderValue("Basic", credentials);
-        }
-
         client.DefaultRequestHeaders.Add("User-Agent", "Cimian-ManagedSoftwareUpdate/1.0");
 
-        AddAdditionalHeaders(client, config);
+        if (!httpsOnly)
+        {
+            client.DefaultRequestHeaders.Authorization = authorization;
+            foreach (var (name, value) in additionalHeaders)
+            {
+                client.DefaultRequestHeaders.TryAddWithoutValidation(name, value);
+            }
+        }
 
         return client;
     }
 
     /// <summary>
-    /// Adds the AdditionalHttpHeaders entries to every request the client sends. An entry is
-    /// split at its first colon, and a later entry for the same header replaces an earlier
-    /// one. Authorization belongs to the auth settings above and User-Agent identifies the
-    /// client, so an entry for either is skipped rather than replacing them. So is an entry
-    /// with a control or non-ASCII character in its value: a line break or another control
-    /// character would be written to the wire as it is, and .NET will not send a request
-    /// that carries a non-ASCII one. Warnings give an entry's position, not its value,
-    /// because a header value can be a secret.
+    /// The repository credential, or null when none is configured.
+    /// Priority: DPAPI registry → Bearer token → Basic auth.
     /// </summary>
-    private static void AddAdditionalHeaders(HttpClient client, CimianConfig config)
+    internal static AuthenticationHeaderValue? GetAuthorization(CimianConfig config)
     {
-        var headers = client.DefaultRequestHeaders;
+        var authHeader = AuthService.GetAuthHeader();
+        if (!string.IsNullOrEmpty(authHeader))
+            return new AuthenticationHeaderValue("Basic", authHeader);
+
+        if (!string.IsNullOrEmpty(config.AuthToken))
+            return new AuthenticationHeaderValue("Bearer", config.AuthToken);
+
+        if (!string.IsNullOrEmpty(config.AuthUser) && !string.IsNullOrEmpty(config.AuthPassword))
+        {
+            var credentials = Convert.ToBase64String(
+                Encoding.UTF8.GetBytes($"{config.AuthUser}:{config.AuthPassword}"));
+            return new AuthenticationHeaderValue("Basic", credentials);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The usable AdditionalHttpHeaders entries, in order. An entry is split at its first
+    /// colon, and a later entry for the same header replaces an earlier one. Authorization
+    /// belongs to the auth settings above and User-Agent identifies the client, so an entry
+    /// for either is skipped rather than replacing them. So is an entry with a control or
+    /// non-ASCII character in its value: a line break or another control character would be
+    /// written to the wire as it is, and .NET will not send a request that carries a
+    /// non-ASCII one. Warnings give an entry's position, not its value, because a header
+    /// value can be a secret.
+    /// </summary>
+    internal static List<KeyValuePair<string, string>> ParseAdditionalHeaders(CimianConfig config)
+    {
+        var result = new List<KeyValuePair<string, string>>();
         var entryNumber = 0;
         foreach (var entry in config.AdditionalHttpHeaders ?? [])
         {
@@ -113,16 +137,18 @@ public static class CimianHttpClientFactory
                 continue;
             }
 
-            if (headers.TryGetValues(name, out _))
-            {
-                headers.Remove(name);
-            }
-
-            if (!headers.TryAddWithoutValidation(name, value))
+            using var probe = new HttpRequestMessage();
+            if (!probe.Headers.TryAddWithoutValidation(name, value))
             {
                 ConsoleLogger.Warn($"Ignoring AdditionalHttpHeaders entry {entryNumber}: not a valid request header name");
+                continue;
             }
+
+            result.RemoveAll(h => h.Key.Equals(name, StringComparison.OrdinalIgnoreCase));
+            result.Add(new(name, value));
         }
+
+        return result;
     }
 
     // Printable ASCII and tab only.
@@ -147,36 +173,10 @@ public static class CimianHttpClientFactory
     /// </summary>
     private static X509Certificate2? LoadClientCertificate(CimianConfig config)
     {
-        // Option 1: Certificate file on disk (PEM or PFX)
+        // Option 1: Certificate file on disk (PEM or PFX), loaded once per process
         if (!string.IsNullOrEmpty(config.ClientCertificatePath))
         {
-            if (!File.Exists(config.ClientCertificatePath))
-            {
-                ConsoleLogger.Warn($"Client certificate file not found: {config.ClientCertificatePath}");
-                return null;
-            }
-
-            var ext = Path.GetExtension(config.ClientCertificatePath).ToLowerInvariant();
-
-            // PEM format — separate cert and key files (Munki-style)
-            if (ext is ".pem" or ".crt" or ".cer")
-            {
-                return LoadPemCertificate(config);
-            }
-
-            // PFX/P12 format — cert and key in one file
-            try
-            {
-                return X509CertificateLoader.LoadPkcs12FromFile(
-                    config.ClientCertificatePath,
-                    config.ClientCertificatePassword,
-                    X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.EphemeralKeySet);
-            }
-            catch (Exception ex)
-            {
-                ConsoleLogger.Warn($"Failed to load client certificate from {config.ClientCertificatePath}: {ex.Message}");
-                return null;
-            }
+            return SharedClientCertificate.Get(config);
         }
 
         // Option 2: Windows Certificate Store by thumbprint
@@ -261,9 +261,45 @@ public static class CimianHttpClientFactory
     }
 
     /// <summary>
+    /// Reads the certificate file named by ClientCertificatePath (PFX, or PEM with
+    /// ClientKeyPath). Its private key is ephemeral and exportable: Schannel cannot use an
+    /// ephemeral key for client authentication, so <see cref="SharedClientCertificate"/>
+    /// moves it into a named machine key before the certificate is used.
+    /// </summary>
+    internal static X509Certificate2? ReadClientCertificateFile(CimianConfig config)
+    {
+        if (!File.Exists(config.ClientCertificatePath))
+        {
+            ConsoleLogger.Warn($"Client certificate file not found: {config.ClientCertificatePath}");
+            return null;
+        }
+
+        var ext = Path.GetExtension(config.ClientCertificatePath).ToLowerInvariant();
+
+        // PEM format — separate cert and key files (Munki-style)
+        if (ext is ".pem" or ".crt" or ".cer")
+        {
+            return LoadPemCertificate(config);
+        }
+
+        // PFX/P12 format — cert and key in one file
+        try
+        {
+            return X509CertificateLoader.LoadPkcs12FromFile(
+                config.ClientCertificatePath!,
+                config.ClientCertificatePassword,
+                X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.Exportable);
+        }
+        catch (Exception ex)
+        {
+            ConsoleLogger.Warn($"Failed to load client certificate from {config.ClientCertificatePath}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Loads a PEM certificate with a separate private key file.
     /// This is the format Munki uses: client.pem + client.key.
-    /// On Windows, re-exports to PFX so the private key works with SslStream.
     /// </summary>
     private static X509Certificate2? LoadPemCertificate(CimianConfig config)
     {
@@ -283,12 +319,7 @@ public static class CimianHttpClientFactory
         {
             var certPem = File.ReadAllText(config.ClientCertificatePath!);
             var keyPem = File.ReadAllText(config.ClientKeyPath);
-            var cert = X509Certificate2.CreateFromPem(certPem, keyPem);
-
-            // On Windows, re-export to PFX so the private key is usable with SslStream
-            var exported = cert.Export(X509ContentType.Pfx);
-            return X509CertificateLoader.LoadPkcs12(exported, null,
-                X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.EphemeralKeySet);
+            return X509Certificate2.CreateFromPem(certPem, keyPem);
         }
         catch (Exception ex)
         {

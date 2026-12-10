@@ -43,9 +43,9 @@ The cost is real and worth stating plainly:
   tries to download it and fails.
 
 If your payloads are small and few, tracking them — with git-lfs or without — buys back the
-existence check and the size check. It does not buy back a hash check: `--hash_check` computes
-MD5 while `installer.hash` holds a SHA-256 digest, so it reports a mismatch for every item
-regardless.
+existence check and the size check. `--hash_check` also compares each payload's SHA-256
+digest with `installer.hash`, but that reads every payload in full, so it is slow on a large
+repository.
 
 ### Catalogs
 

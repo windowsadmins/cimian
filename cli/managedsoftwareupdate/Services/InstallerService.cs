@@ -9,7 +9,7 @@ using Cimian.CLI.managedsoftwareupdate.Models;
 using Cimian.Core;
 using Cimian.Core.Services;
 using Microsoft.Win32;
-using WixToolset.Dtf.WindowsInstaller;
+using Cimian.Core.Msi;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -35,6 +35,10 @@ public class InstallerService
     
     private readonly CimianConfig _config;
     private readonly ScriptService _scriptService;
+
+    // CIMIAN-WARNING message from the install_script of the item being installed;
+    // reset at the start of each InstallAsync.
+    private string? _installScriptWarning;
     private SessionLogger? _sessionLogger;
 
     /// <summary>
@@ -583,8 +587,9 @@ public class InstallerService
     /// <summary>
     /// Installs a catalog item.
     /// <para>
-    /// Returns <c>WarningMessage</c> when the postinstall script signals a Warning
-    /// outcome via exit code 2 or a "CIMIAN-WARNING: ..." marker line. The install
+    /// Returns <c>WarningMessage</c> when a script signals a Warning outcome with a
+    /// "CIMIAN-WARNING: ..." marker line: the item's install_script or
+    /// postinstall_script, or a script packaged inside the installer. The install
     /// itself is still reported as <c>Success=true</c>; the caller should surface
     /// the item as Warning (e.g. set <see cref="Cimian.Core.Models.SessionPackageInfo.Status"/>
     /// to "Warning") and record the message on <see cref="Cimian.Core.Models.ItemOutcome.WarningMessage"/>.
@@ -598,6 +603,7 @@ public class InstallerService
         ConsoleLogger.Info($"Installing {item.Name} v{item.Version}...");
         _sessionLogger?.Log("INFO", $"Starting installation: {item.Name} v{item.Version}");
         _sessionLogger?.LogInstall(item.Name, item.Version, "install", "started", $"Installing {item.Name}");
+        _installScriptWarning = null;
 
         // Run preinstall script if present
         if (!string.IsNullOrEmpty(item.PreinstallScript))
@@ -644,7 +650,9 @@ public class InstallerService
         // The installer has returned, so any script it ran as an MSI custom action has
         // finished writing. Fold that output into this session's log before branching on
         // the result - a failed install is exactly when the script's output matters.
-        EmitPackageScriptOutput();
+        // A packaged script's CIMIAN-WARNING marker only ever reaches us this way, since
+        // the script ran inside msiexec or sbin-installer rather than as our child.
+        var packageScriptWarning = EmitPackageScriptOutput();
 
         if (!result.Success)
         {
@@ -695,7 +703,7 @@ public class InstallerService
         ConsoleLogger.Success($"Successfully installed {item.Name} v{item.Version}");
         _sessionLogger?.LogInstall(item.Name, item.Version, "install", "completed", $"Successfully installed {item.Name}");
 
-        return (result.Success, result.Output, postinstallWarning);
+        return (result.Success, result.Output, postinstallWarning ?? _installScriptWarning ?? packageScriptWarning);
     }
 
     /// <summary>
@@ -844,9 +852,10 @@ public class InstallerService
     /// </summary>
     public void EmitPendingPackageScriptOutput() => EmitPackageScriptOutput();
 
-    private void EmitPackageScriptOutput()
+    private string? EmitPackageScriptOutput()
     {
-        foreach (var output in SessionLogger.CollectPackageScriptLogs())
+        var outputs = SessionLogger.CollectPackageScriptLogs();
+        foreach (var output in outputs)
         {
             foreach (var line in output.Lines)
             {
@@ -860,6 +869,23 @@ public class InstallerService
                     $"{SessionLogger.MaxPackageScriptLogLines} lines");
             }
         }
+
+        return FindPackageScriptWarning(outputs);
+    }
+
+    /// <summary>
+    /// The CIMIAN-WARNING message a packaged script printed, if any. Postinstall output
+    /// is read first, as it is for a pkgsinfo's own scripts.
+    /// </summary>
+    internal static string? FindPackageScriptWarning(IEnumerable<SessionLogger.PackageScriptOutput> outputs)
+    {
+        foreach (var output in outputs.OrderBy(o => string.Equals(o.Phase, "postinstall", StringComparison.OrdinalIgnoreCase) ? 0 : 1))
+        {
+            var warning = ScriptService.ExtractWarningMarker(string.Join(Environment.NewLine, output.Lines));
+            if (warning != null)
+                return warning;
+        }
+        return null;
     }
 
     private string GetInstallerType(CatalogItem item, string localFile)
@@ -929,10 +955,10 @@ public class InstallerService
             RotateMsiInstallLogs(item.Name);
             var logPath = Path.Combine(InstallLogsDir, $"{item.Name}_install.1.log");
 
-            List<string> BuildArgs() => new()
+            List<string> BuildArgs(string installSource) => new()
             {
                 "/i",
-                $"\"{localFile}\"",
+                $"\"{installSource}\"",
                 "/qn",  // Quiet, no UI
                 "/norestart",
                 $"/l*v \"{logPath}\""
@@ -940,8 +966,27 @@ public class InstallerService
 
             for (int attempt = 1; attempt <= MsiexecMaxRetries; attempt++)
             {
-                var args = BuildArgs();
-                args.AddRange(item.Installer.GetAllArgs());
+                // Another installer may change the registered version while we
+                // back off after 1618. Re-evaluate before every attempt.
+                var configuredArgs = item.Installer!.GetAllArgs();
+                var upgrade = GetMsiUpgradePlan(localFile, configuredArgs);
+                var installSource = localFile;
+                if (upgrade.Arguments.Count > 0)
+                {
+                    try
+                    {
+                        installSource = MsiSourceStaging.Prepare(localFile, upgrade.RegisteredPackageName);
+                        if (!string.Equals(installSource, localFile, StringComparison.OrdinalIgnoreCase))
+                            ConsoleLogger.Info("Staged the incoming MSI under its registered source filename.");
+                    }
+                    catch (Exception ex)
+                    {
+                        return (false, $"Could not prepare the MSI upgrade source: {ex.Message}");
+                    }
+                }
+                var args = BuildArgs(installSource);
+                args.AddRange(upgrade.Arguments);
+                args.AddRange(configuredArgs);
 
                 var startInfo = new ProcessStartInfo
                 {
@@ -1001,6 +1046,25 @@ public class InstallerService
         finally
         {
             _msiexecMutex.Release();
+        }
+    }
+
+    private static MsiUpgradePolicy.UpgradePlan GetMsiUpgradePlan(
+        string msiPath, IReadOnlyList<string> configuredArguments)
+    {
+        try
+        {
+            var plan = MsiUpgradePolicy.GetPlanForPackage(msiPath, configuredArguments);
+            if (plan.Arguments.Count > 0)
+                ConsoleLogger.Info("An older build of this MSI product is installed; using reinstall/recache mode.");
+            return plan;
+        }
+        catch (Exception ex)
+        {
+            // Preserve normal installation behavior when package or registration
+            // metadata cannot be read; never guess that a fresh install is a repair.
+            ConsoleLogger.Debug($"Could not determine MSI maintenance mode: {ex.Message}");
+            return new(Array.Empty<string>());
         }
     }
 
@@ -1167,9 +1231,8 @@ public class InstallerService
     {
         try
         {
-            using var db = new Database(msiPath, DatabaseOpenMode.ReadOnly);
-            var value = db.ExecuteScalar(
-                "SELECT `Value` FROM `Property` WHERE `Property` = 'CIMIAN_PKG_BUILD_INFO'");
+            using var db = MsiDatabase.OpenReadOnly(msiPath);
+            var value = db.GetProperty("CIMIAN_PKG_BUILD_INFO");
             return value != null;
         }
         catch
@@ -1274,41 +1337,8 @@ public class InstallerService
     /// </summary>
     private string? _lastResolvedMsixPackageFullName;
 
-    /// <summary>
-    /// Installs an MSIX/APPX package (or .msixbundle/.appxbundle) using
-    /// Add-AppxProvisionedPackage -Online, which provisions the package at the OS
-    /// image level. Works from both elevated admin and SYSTEM contexts (DISM-based
-    /// operation) and matches the enterprise deployment model used by Intune.
-    ///
-    /// The install script performs a preflight check against both Appx stores
-    /// (per-user via Get-AppxPackage -AllUsers and provisioned via
-    /// Get-AppxProvisionedPackage -Online) before calling the install cmdlet,
-    /// to handle three real-world scenarios:
-    ///
-    ///   1. Higher version already installed → emit SKIP, return success
-    ///      ("never downgrade" policy; StatusService detection should normally
-    ///      catch this first, but this preflight is a safety net).
-    ///   2. Older per-user install blocks provisioning of the catalog version
-    ///      (classic 0x80070490 "Element not found" failure mode when a vendor
-    ///      like Slack auto-updates itself) → run Remove-AppxPackage -AllUsers
-    ///      for the identity first, then provision.
-    ///   3. Nothing installed → provision directly.
-    ///
-    /// Known limitation: currently-signed-in users won't see the app until next
-    /// login; new user profiles get it automatically. This is acceptable for
-    /// Cimian's daemon-style deployment model. Per-user-install removal preserves
-    /// the app's data directory under %LOCALAPPDATA%\Packages\&lt;PackageFamilyName&gt;
-    /// so user settings survive the remediation.
-    /// </summary>
-    private async Task<(bool Success, string Output)> InstallMsixAsync(
-        CatalogItem item,
-        string localFile,
-        CancellationToken cancellationToken)
+    internal static string BuildMsixInstallScript(CatalogItem item, string localFile, string logPath)
     {
-        _lastResolvedMsixPackageFullName = null;
-        _sessionLogger?.LogInstall(item.Name, item.Version, "install", "started",
-            $"Installing MSIX {item.Name} via Add-AppxProvisionedPackage");
-
         // Look up the package Identity.Name from the installs-array entry that
         // cimiimport emits. This is used for the preflight query; without it we
         // can't identify the package to clean up older per-user installs.
@@ -1317,7 +1347,6 @@ public class InstallerService
             || string.Equals(i.Type, "appx", StringComparison.OrdinalIgnoreCase));
         var identityName = msixInstallEntry?.IdentityName ?? "";
 
-        var logPath = Path.Combine(InstallLogsDir, $"{item.Name}_msix_install.log");
         var escapedPath = localFile.Replace("'", "''");
         var escapedLog = logPath.Replace("'", "''");
         var escapedIdentity = identityName.Replace("'", "''");
@@ -1330,7 +1359,7 @@ public class InstallerService
         //   OK|<PackageFullName>    — new install or upgrade succeeded
         //   SKIP|<PackageFullName>  — newer version already present, no action
         //   ERROR|<message>         — install failed
-        var installScript = $@"
+        return $@"
 $ErrorActionPreference = 'Stop'
 $logFile = '{escapedLog}'
 $identity = '{escapedIdentity}'
@@ -1390,7 +1419,26 @@ try {{
     $result = Add-AppxProvisionedPackage -Online -PackagePath '{escapedPath}' -SkipLicense
     if ($result) {{
         $result | Out-File -FilePath $logFile -Append -Encoding utf8
-        Write-Output ""OK|$($result.PackageName)""
+        # DISM normally returns ImageObject (Path/Online/RestartNeeded), not
+        # the provisioned package. Resolve the identity from the image after install.
+        $packageName = [string]$result.PackageName
+        if ($identity) {{
+            $provisioned = Get-AppxProvisionedPackage -Online -ErrorAction Stop |
+                Where-Object DisplayName -eq $identity |
+                Sort-Object {{ [System.Version]$_.Version }} -Descending |
+                Select-Object -First 1
+            if (-not $provisioned -or [string]::IsNullOrWhiteSpace($provisioned.PackageName)) {{
+                throw ""No provisioned package found after installing identity '$identity'""
+            }}
+            if ($catalogVerStr -and [System.Version]$provisioned.Version -lt [System.Version]$catalogVerStr) {{
+                throw ""Provisioned version $($provisioned.Version) is older than requested $catalogVerStr""
+            }}
+            $packageName = $provisioned.PackageName
+        }}
+        if ([string]::IsNullOrWhiteSpace($packageName)) {{
+            throw 'Cannot resolve provisioned PackageName; re-import the MSIX to include installs.identity_name'
+        }}
+        Write-Output ""OK|$packageName""
         exit 0
     }} else {{
         $msg = 'Add-AppxProvisionedPackage returned no result'
@@ -1405,6 +1453,45 @@ try {{
     exit 1
 }}
 ";
+    }
+
+    /// <summary>
+    /// Installs an MSIX/APPX package (or .msixbundle/.appxbundle) using
+    /// Add-AppxProvisionedPackage -Online, which provisions the package at the OS
+    /// image level. Works from both elevated admin and SYSTEM contexts (DISM-based
+    /// operation) and matches the enterprise deployment model used by Intune.
+    ///
+    /// The install script performs a preflight check against both Appx stores
+    /// (per-user via Get-AppxPackage -AllUsers and provisioned via
+    /// Get-AppxProvisionedPackage -Online) before calling the install cmdlet,
+    /// to handle three real-world scenarios:
+    ///
+    ///   1. Higher version already installed → emit SKIP, return success
+    ///      ("never downgrade" policy; StatusService detection should normally
+    ///      catch this first, but this preflight is a safety net).
+    ///   2. Older per-user install blocks provisioning of the catalog version
+    ///      (classic 0x80070490 "Element not found" failure mode when a vendor
+    ///      like Slack auto-updates itself) → run Remove-AppxPackage -AllUsers
+    ///      for the identity first, then provision.
+    ///   3. Nothing installed → provision directly.
+    ///
+    /// Known limitation: currently-signed-in users won't see the app until next
+    /// login; new user profiles get it automatically. This is acceptable for
+    /// Cimian's daemon-style deployment model. Per-user-install removal preserves
+    /// the app's data directory under %LOCALAPPDATA%\Packages\&lt;PackageFamilyName&gt;
+    /// so user settings survive the remediation.
+    /// </summary>
+    private async Task<(bool Success, string Output)> InstallMsixAsync(
+        CatalogItem item,
+        string localFile,
+        CancellationToken cancellationToken)
+    {
+        _lastResolvedMsixPackageFullName = null;
+        _sessionLogger?.LogInstall(item.Name, item.Version, "install", "started",
+            $"Installing MSIX {item.Name} via Add-AppxProvisionedPackage");
+
+        var logPath = Path.Combine(InstallLogsDir, $"{item.Name}_msix_install.log");
+        var installScript = BuildMsixInstallScript(item, localFile, logPath);
 
         var (success, output) = await _scriptService.ExecuteScriptAsync(installScript, cancellationToken);
 
@@ -1497,7 +1584,19 @@ try {{
 
         ConsoleLogger.Info($"Running install_script for {item.Name}...");
         _sessionLogger?.Log("INFO", $"Executing install_script for {item.Name}");
-        return await _scriptService.ExecuteScriptAsync(item.InstallScript, cancellationToken);
+        var result = await _scriptService.ExecuteScriptWithDetailsAsync(item.InstallScript, cancellationToken);
+
+        // For a nopkg item the install_script is the install, so its CIMIAN-WARNING
+        // marker is the item's outcome, as a postinstall_script's is: installed, but
+        // needing follow-up. A script that exits 2 with the marker therefore counts as
+        // installed with a warning, not as a failure.
+        if (result.WarningMessage != null)
+        {
+            _installScriptWarning = result.WarningMessage;
+            ConsoleLogger.Warn($"install_script WARNING for {item.Name}: {result.WarningMessage}");
+            return (true, result.Output);
+        }
+        return (result.Success, result.Output);
     }
 
     private async Task<(bool Success, string Output)> UninstallMsiAsync(
@@ -1923,7 +2022,7 @@ exit 0
         }
     }
 
-    private async Task<(bool Success, string Output)> RunProcessWithTimeoutAsync(
+    internal async Task<(bool Success, string Output)> RunProcessWithTimeoutAsync(
         ProcessStartInfo startInfo,
         string itemName,
         CancellationToken cancellationToken,
@@ -1999,11 +2098,18 @@ exit 0
             {
                 output.AppendLine($"Note: exit code {exitCode} is declared a success code for this installer");
             }
-            if (exitCode == 0 || exitCode == 3010 || declaredSuccess) // 3010 = reboot required
+            // 3010 (ERROR_SUCCESS_REBOOT_REQUIRED) and 1641 (ERROR_SUCCESS_REBOOT_INITIATED)
+            // are both documented Windows success codes: the install worked, and a restart
+            // is required or has already been started.
+            if (exitCode == 0 || exitCode == 3010 || exitCode == 1641 || declaredSuccess)
             {
                 if (exitCode == 3010)
                 {
                     output.AppendLine("Note: A reboot is required to complete the installation");
+                }
+                else if (exitCode == 1641)
+                {
+                    output.AppendLine("Note: The installer has started a reboot to complete the installation");
                 }
                 return (true, output.ToString());
             }
@@ -2024,8 +2130,24 @@ exit 0
     /// Returns (true, "") if verification passes or no installs array is defined; otherwise
     /// (false, &lt;installer-type-specific reason&gt;) so callers can surface accurate error messages.
     /// </summary>
-    private (bool Ok, string Reason) VerifyInstallationBeforeRegistry(CatalogItem item)
+    internal (bool Ok, string Reason) VerifyInstallationBeforeRegistry(CatalogItem item)
     {
+        // A version_script decides whether the item is installed in the status check,
+        // so it decides here too. Checking the installs array instead reported every
+        // update as failed whenever the array and the script disagreed. An
+        // installcheck_script still outranks it, as it does in the status check.
+        if (string.IsNullOrEmpty(item.InstallcheckScript) && !string.IsNullOrEmpty(item.VersionScript))
+        {
+            var script = StatusService.CheckVersionScript(item);
+            if (script.Status == "installed")
+            {
+                ConsoleLogger.Debug($"Installation verification via version_script successful for {item.Name}: {script.InstalledVersion}");
+                return (true, "");
+            }
+            ConsoleLogger.Warn($"Verification failed for {item.Name}: {script.Reason}");
+            return (false, script.Reason);
+        }
+
         if (item.Installs.Count == 0)
         {
             // No installs array - skip verification for backward compatibility
@@ -2134,14 +2256,11 @@ exit 0
 
                 case "msix":
                 case "appx":
-                    // InstallMsixAsync already captured the PackageFullName from
-                    // Add-AppxProvisionedPackage output into _lastResolvedMsixPackageFullName.
-                    // A non-empty value means the provisioning command returned a registration.
-                    // This is cheaper than a second Get-AppxProvisionedPackage round-trip and
-                    // avoids making VerifyInstallationBeforeRegistry async.
+                    // InstallMsixAsync resolves the provisioned package after DISM
+                    // succeeds and retains its PackageName for verification/registry tracking.
                     if (string.IsNullOrEmpty(_lastResolvedMsixPackageFullName))
                     {
-                        const string reason = "Add-AppxProvisionedPackage did not return a PackageFullName";
+                        const string reason = "Provisioned MSIX PackageName was not resolved";
                         ConsoleLogger.Warn($"Verification failed for {item.Name}: {reason}");
                         return (false, reason);
                     }
@@ -2229,7 +2348,7 @@ exit 0
     }
 
     /// <summary>
-    /// Finds installed product via UpgradeCode using DTF's native Windows Installer API.
+    /// Finds installed product via UpgradeCode using the native Windows Installer API.
     /// Replaces the previous packed GUID + registry walking approach.
     /// </summary>
     private static (bool installed, string? version) FindMsiByUpgradeCodeStatic(string upgradeCode)
@@ -2240,17 +2359,17 @@ exit 0
         try
         {
             bool anyProductFound = false;
-            foreach (var installation in ProductInstallation.GetRelatedProducts(upgradeCode))
+            foreach (var productCode in MsiProducts.GetRelatedProducts(upgradeCode))
             {
                 anyProductFound = true;
                 try
                 {
-                    var version = installation.ProductVersion?.ToString();
+                    var version = MsiProducts.GetProductVersion(productCode)?.ToString();
                     if (!string.IsNullOrEmpty(version))
                         return (true, version);
 
                     // Fallback to registry DisplayVersion
-                    var regVersion = FindMsiVersionByProductCode(installation.ProductCode);
+                    var regVersion = FindMsiVersionByProductCode(productCode);
                     if (!string.IsNullOrEmpty(regVersion))
                         return (true, regVersion);
                 }

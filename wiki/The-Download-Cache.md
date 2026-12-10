@@ -218,9 +218,9 @@ with everything else, so an interrupted multi-gigabyte transfer restarts from ze
 
 Two things to know before using it:
 
-- It targets the **default** cache location, `%ProgramData%\ManagedInstalls\Cache`, not
-  `CachePath`. On a client with a relocated cache it cleans the wrong directory and reports
-  success. Older clients targeted a path that has never existed and cleaned nothing at all.
+- It cleans the cache the client downloads into: the configured `CachePath` after the
+  safety checks above, or `%ProgramData%\ManagedInstalls\Cache` when that path is unset or
+  was rejected. It never deletes outside a cache folder.
 - It is safe in the sense that nothing is lost permanently — every payload can be fetched
   again — but the next run re-downloads whatever it still needs, which on a large fleet is a
   deliberate decision about your repository's bandwidth, not a routine one.

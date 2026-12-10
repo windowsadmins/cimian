@@ -32,7 +32,7 @@ an editor. Run it with no options and it prints a one-line hint and exits 0.
 | `--section` | `-s` | section | `managed_installs` | Which section `--add-pkg` and `--remove-pkg` act on. |
 | `--selfservice-request` | — | package | — | Add a package to the local self-service manifest. |
 | `--selfservice-remove` | — | package | — | Remove a package from the local self-service manifest. |
-| `--config` | `-c` | path | `%ProgramData%\ManagedInstalls\Config.yaml` | Configuration file to read `repo_path` from. |
+| `--config` | `-c` | path | `%ProgramData%\ManagedInstalls\Config.yaml` | Configuration file to read `RepoPath` from. |
 | `-V` | — | — | — | Print `manifestutil version <n>` and exit. |
 | `--version` | — | — | — | Print the build version and exit. |
 | `--help` | — | — | — | Print usage and exit. |
@@ -44,9 +44,9 @@ else is an error and exits 1. There is no `included_manifests` section here — 
 
 ## How it finds the repo
 
-`manifestutil` reads the `repo_path` key from a configuration file and works in
-`<repo_path>\manifests`. The key must be spelled `repo_path`; the `RepoPath` key that
-`cimiimport --config` writes is not read. The file defaults to
+`manifestutil` reads the `RepoPath` key from a configuration file, the key
+`cimiimport --config` writes, and works in `<RepoPath>\manifests`. The older lower-case
+`repo_path` is still read. The file defaults to
 `%ProgramData%\ManagedInstalls\Config.yaml` and can be overridden per invocation
 with `--config`.
 
@@ -56,7 +56,7 @@ repo, for instance — write a small YAML file containing just the repo path and
 pass it with `--config`:
 
 ```yaml
-repo_path: C:\CimianRepo
+RepoPath: C:\CimianRepo
 ```
 
 ```
@@ -65,10 +65,10 @@ manifestutil --config C:\CimianRepo\adminconfig.yaml --list-manifests
 
 If the configuration file does not exist, the run fails with
 `Error: Config file not found: <path>` and exit 1. If it exists but sets no
-`repo_path`, it fails with `Error: repo_path not configured in config file`.
+`RepoPath`, it fails with `Error: RepoPath not configured in Config.yaml`.
 
 The two `--selfservice-*` options are the exception: they are handled before the
-configuration is read, so they work on a machine with no `repo_path` at all.
+configuration is read, so they work on a machine with no `RepoPath` at all.
 
 ## Listing manifests
 
@@ -77,7 +77,7 @@ manifestutil --list-manifests
 ```
 
 This prints `Available manifests:` followed by the file names, with the `.yaml`
-extension, sorted. Only `<repo_path>\manifests` itself is listed — manifests
+extension, sorted. Only `<RepoPath>\manifests` itself is listed — manifests
 filed into subdirectories do not appear.
 
 If the directory does not exist you get `Error: Manifest directory not found:
@@ -89,7 +89,7 @@ If the directory does not exist you get `Error: Manifest directory not found:
 manifestutil --new-manifest WORKSTATION-01
 ```
 
-This writes `<repo_path>\manifests\WORKSTATION-01.yaml` and prints
+This writes `<RepoPath>\manifests\WORKSTATION-01.yaml` and prints
 `New manifest created: <path>`. The new file contains only its name:
 
 ```yaml
@@ -278,9 +278,9 @@ manifestutil --manifest WORKSTATION-01 --add-pkg ExampleApp
 | Code | Meaning |
 |---|---|
 | 0 | The action succeeded, including "already present" and "was not there". |
-| 1 | The configuration file is missing, or sets no `repo_path`. |
+| 1 | The configuration file is missing, or sets no `RepoPath`. |
 | 1 | `--section` is not one of the four valid names. |
-| 1 | `<repo_path>\manifests` does not exist. |
+| 1 | `<RepoPath>\manifests` does not exist. |
 | 1 | `--new-manifest` names a manifest that already exists. |
 | 1 | The manifest named by `--manifest` does not exist. |
 

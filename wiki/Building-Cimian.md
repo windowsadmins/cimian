@@ -12,9 +12,11 @@ If you want to understand the code you are about to change, read
 
 - **Windows.** Every project targets `net10.0-windows`, so the build host must be
   Windows. x64 and arm64 hosts both work; there is no x86 build.
-- **.NET SDK 10.0.x, preview quality.** The `cimipkg` submodule pins
-  `10.0.0-preview.*` versions of its `Microsoft.Extensions.Logging` packages, and
-  continuous integration installs the SDK at preview quality to match.
+- **.NET SDK 10.0.405 or a later 10.0 feature band.** `global.json` pins 10.0.405,
+  rolls forward to the latest feature band and refuses prerelease SDKs, and
+  continuous integration installs exactly what it names. The `cimipkg` submodule
+  still pins `10.0.0-preview.*` versions of its `Microsoft.Extensions.Logging`
+  packages, which restore from nuget.org.
 - **PowerShell 7 or newer.** `build.ps1` declares `#Requires -Version 7.0` and will
   refuse to run under Windows PowerShell 5.1.
 - **Git**, with submodule support, because `cli/cimipkg` is a submodule.
@@ -117,7 +119,7 @@ Valid names are `managedsoftwareupdate`, `cimiimport`, `cimipkg`, `makecatalogs`
 `makepkginfo`, `cimitrigger`, `manifestutil`, `repoclean`, `cimiwatcher`,
 `cimistatus`, and `ManagedSoftwareCenter`. Anything else fails immediately with the
 valid list. Note that `cimistatus` builds the WPF application under
-`gui/CimianStatus`, not the console project under `cli/cimistatus`.
+`gui/CimianStatus`.
 
 To compile without publishing or packaging at all — the fastest way to find out
 whether your change builds — use the SDK directly:
@@ -239,8 +241,8 @@ You are in Windows PowerShell 5.1. Start `pwsh` and run it again.
 The submodule is not checked out. Run `git submodule update --init --recursive`.
 
 **`NETSDK1045`, or a complaint that `net10.0-windows` is not a known target
-framework.** The installed SDK is older than 10.0. Install .NET SDK 10.0.x at
-preview quality; a stable-channel installer may not offer it.
+framework.** The installed SDK is older than 10.0, or older than the version `global.json`
+requires. Install .NET SDK 10.0.405 or later in the 10.0 line.
 
 **Package restore cannot find `Microsoft.Extensions.*` at `10.0.0-preview.*`.** The
 NuGet feed configured for the machine does not carry preview packages. Restore

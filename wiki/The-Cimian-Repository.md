@@ -25,8 +25,8 @@ name is significant.
 
 `pkgsinfo\` holds package metadata, one `.yaml` file per package version. `makecatalogs`
 scans it recursively, so you can nest subdirectories by vendor, category or team as you
-like — the layout carries no meaning. Only the `.yaml` extension is scanned; a file named
-`ExampleApp.yml` is invisible and its package silently does not exist. Clients never fetch
+like — the layout carries no meaning. Files with a `.yaml` or `.yml` extension are scanned; anything whose name starts with a dot
+is skipped. Clients never fetch
 anything from `pkgsinfo\`; it is authoring input only.
 
 `pkgs\` holds the installer payloads. The `installer.location` key in a pkgsinfo is a path
@@ -171,14 +171,11 @@ See [Getting Started](Getting-Started) and [Client Configuration](Client-Configu
 The tools that write into the repo find it through `C:\ProgramData\ManagedInstalls\Config.yaml`
 on the machine you author from, unless you pass a path on the command line.
 
-They do not agree on the key name. `cimiimport` reads `RepoPath`; `makepkginfo`,
-`makecatalogs` and `manifestutil` read `repo_path`. Each spelling is ignored silently by the
-tools that do not want it, so a config with only one of them makes part of the toolchain report
-that the repo is not configured. Set both to the same value:
+They all read the key `RepoPath`, which `cimiimport --config` writes. The older lower-case
+`repo_path` is still read when `RepoPath` is absent.
 
 ```yaml
 RepoPath: C:\CimianRepo
-repo_path: C:\CimianRepo
 DefaultCatalog: Development
 DefaultArch: x64,arm64
 ```

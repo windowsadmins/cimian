@@ -1,77 +1,54 @@
-// BrandingService.cs - Loads custom client branding from client_resources directory.
-// Reads branding.yaml for app title and loads sidebar_header.png if present.
+// BrandingService.cs - Client branding for Managed Software Center.
+// Resolution (policy > branding.yaml > defaults) lives in Cimian.Core.Branding so
+// CimianStatus brands the same way and the rules are unit-tested.
 
 using System.IO;
+using Cimian.Core.Branding;
 using Microsoft.UI.Xaml.Media.Imaging;
-using YamlDotNet.Serialization;
-using YamlDotNet.Serialization.NamingConventions;
 
 namespace Cimian.GUI.ManagedSoftwareCenter.Services;
 
 public sealed class BrandingService : IBrandingService
 {
-    private static readonly string BrandingDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        "ManagedInstalls", "client_resources");
+    public MscBranding Current { get; private set; } = MscBranding.Default;
 
-    private static readonly string BrandingYamlPath = Path.Combine(BrandingDirectory, "branding.yaml");
-
-    private readonly IDeserializer _deserializer;
-
-    public string? AppTitle { get; private set; }
+    public string? AppTitle => Current.AppTitle;
+    public string ResolvedBannerTitle => Current.BannerTitle;
+    public bool ShowBannerTitle => Current.ShowBannerTitle;
     public BitmapImage? SidebarHeaderImage { get; private set; }
+    public BitmapImage? LogoImage { get; private set; }
 
     public BrandingService()
     {
-        _deserializer = new DeserializerBuilder()
-            .WithNamingConvention(UnderscoredNamingConvention.Instance)
-            .IgnoreUnmatchedProperties()
-            .Build();
+        Reload();
+    }
+
+    public MscBranding Reload()
+    {
+        Current = MscBrandingResolver.Load();
+        foreach (var warning in Current.Warnings)
+            System.Diagnostics.Debug.WriteLine($"[Branding] {warning}");
+        return Current;
     }
 
     public async Task LoadAsync()
     {
-        try
-        {
-            // Load branding.yaml if it exists
-            if (File.Exists(BrandingYamlPath))
-            {
-                var content = await File.ReadAllTextAsync(BrandingYamlPath);
-                var branding = _deserializer.Deserialize<BrandingConfig>(content);
-                if (branding != null)
-                {
-                    AppTitle = branding.AppTitle;
-                }
-            }
-
-            // Load sidebar header image if present
-            var headerImage = await TryLoadImageAsync("sidebar_header.png")
-                           ?? await TryLoadImageAsync("sidebar_header.jpg");
-            SidebarHeaderImage = headerImage;
-        }
-        catch
-        {
-            // Use defaults if branding can't be loaded
-        }
+        Reload();
+        SidebarHeaderImage = await LoadImageAsync(Current.SidebarHeaderPath);
+        LogoImage = await LoadImageAsync(Current.LogoPath);
     }
 
-    private static async Task<BitmapImage?> TryLoadImageAsync(string filename)
+    public async Task<BitmapImage?> LoadImageAsync(string? path)
     {
-        var fullPath = Path.Combine(BrandingDirectory, filename);
-        var resolved = Path.GetFullPath(fullPath);
-        // Ensure path stays within branding directory
-        if (!resolved.StartsWith(BrandingDirectory, StringComparison.OrdinalIgnoreCase))
-            return null;
-        if (!File.Exists(resolved))
+        if (string.IsNullOrEmpty(path) || !File.Exists(path))
             return null;
 
         try
         {
+            // Copy to memory first so the file is not held open while the app runs;
+            // managedsoftwareupdate replaces these files when the zip changes.
+            var memStream = new MemoryStream(await File.ReadAllBytesAsync(path));
             var bitmap = new BitmapImage();
-            using var stream = File.OpenRead(resolved);
-            var memStream = new MemoryStream();
-            await stream.CopyToAsync(memStream);
-            memStream.Position = 0;
             await bitmap.SetSourceAsync(memStream.AsRandomAccessStream());
             return bitmap;
         }
@@ -79,11 +56,5 @@ public sealed class BrandingService : IBrandingService
         {
             return null;
         }
-    }
-
-    private class BrandingConfig
-    {
-        [YamlMember(Alias = "app_title")]
-        public string? AppTitle { get; set; }
     }
 }

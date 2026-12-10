@@ -166,7 +166,7 @@ Cimian has no `installer_item_location` key; that is Munki's spelling. See
 **pkgsinfo** — a single package metadata file, `pkgsinfo/**/<anything>.yaml`, describing one
 version of one package. Munki calls this a pkginfo and writes it as a plist; Cimian's
 directory, file extension and several key names differ, so a Munki pkginfo is not usable
-unchanged. Only `.yaml` is scanned — a `.yml` file is invisible. See
+unchanged. `makecatalogs` scans `.yaml` and `.yml`. See
 [Introduction To pkgsinfo Files](Introduction-To-pkgsinfo-Files) and
 [Supported pkgsinfo Keys](Supported-pkgsinfo-Keys).
 

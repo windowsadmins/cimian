@@ -113,7 +113,7 @@ files or credential files of any kind.
 
 ## Building and testing before you open a pull request
 
-You need PowerShell 7 or later and the .NET 10 SDK at preview quality, which is what
+You need PowerShell 7 or later and the .NET 10 SDK that `global.json` pins (10.0.405), which is what
 continuous integration installs; the `cimipkg` submodule pins preview
 `Microsoft.Extensions.Logging` packages.
 

@@ -37,9 +37,8 @@ looks correct and never works.
 ## The repository
 
 The tree is the one you know: `pkgsinfo/`, `pkgs/`, `catalogs/`, `manifests/`, `icons/`.
-Metadata files are YAML rather than plists, and only the `.yaml` extension is scanned — a
-file named `ExampleApp.yml` is invisible to `makecatalogs` and its package silently does not
-exist.
+Metadata files are YAML rather than plists, and `makecatalogs` scans `.yaml` and `.yml` files, skipping any
+name that starts with a dot.
 
 Serving is the same idea and simpler: plain HTTP or HTTPS GETs at fixed paths, no server
 component. Cimian supports HTTP Basic, a bearer token, and mutual TLS, and
@@ -213,9 +212,9 @@ ClientIdentifier: WORKSTATION-01
 ```
 
 Unknown keys are ignored silently, so a snake_case key is accepted and does nothing. MDM
-policy can override exactly four values — `SoftwareRepoURL`, `ClientIdentifier`,
-`InstallerTimeout` and `CacheRetentionDays` — under `HKLM\SOFTWARE\Policies\Cimian`. See
-[Client Configuration](Client-Configuration).
+policy can override exactly four engine values — `SoftwareRepoURL`, `ClientIdentifier`,
+`InstallerTimeout` and `CacheRetentionDays` — under `HKLM\SOFTWARE\Policies\Cimian`; Managed Software Center reads a few more from the
+same key for branding. See [Client Configuration](Client-Configuration).
 
 **Logs are per-session directories, not one growing text file.** Each run writes
 `logs\YYYY-MM-DD\HHmm\` containing `install.log`, `events.jsonl` and `session.json`, plus
@@ -281,9 +280,9 @@ scalar all fail that test today.
 `cimiimport --extract-icon`, which is experimental, off by default, and supports only
 `.exe`, `.msi`, `.msix`, `.appx` and `.nupkg`.
 
-**`makecatalogs --hash_check` computes MD5** while the client verifies `installer.hash` as
-SHA-256. Since `cimiimport` writes a SHA-256, `--hash_check` reports a mismatch for
-essentially every payload in a normal repo. It is not a usable integrity check.
+**`makecatalogs --hash_check` is slow.** It compares each payload's SHA-256 with
+`installer.hash`, the same digest the client verifies, and so reads every payload in full. It
+is off by default.
 
 **Postflight is weaker than Munki's.** It does not run at all in a `--checkonly` session or
 after an unhandled exception, and a non-zero exit is logged as a warning and changes nothing.

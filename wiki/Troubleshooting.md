@@ -291,6 +291,7 @@ The three most recent verbose logs are kept per item.
 |---|---|---|
 | `0` | Success | — |
 | `3010` | Success, reboot required | Cimian records this as a success and notes the restart |
+| `1641` | Success, installer started a reboot | Cimian records this as a success and notes the restart |
 | `1618` | Another installation is in progress | Cimian retries this automatically, up to three attempts with backoff. Persistent 1618 means something else on the machine holds the installer mutex — Windows Update, a competing management agent |
 | `1603` | Generic MSI failure | Read the verbose log. Frequently a pending reboot, a permissions problem on a target path, or a repair of a package whose source is no longer valid |
 | `1605` / `1614` | Product not installed / already uninstalled | Treated as success on an uninstall |

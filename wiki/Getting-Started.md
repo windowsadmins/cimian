@@ -88,16 +88,14 @@ New-Item -ItemType Directory -Force -Path C:\ProgramData\ManagedInstalls | Out-N
 SoftwareRepoURL: http://localhost:8080
 ClientIdentifier: WORKSTATION-01
 RepoPath: C:\CimianRepo
-repo_path: C:\CimianRepo
 DefaultCatalog: Production
 DefaultArch: x64
 '@ | Set-Content -Encoding utf8 C:\ProgramData\ManagedInstalls\Config.yaml
 ```
 
 `SoftwareRepoURL` and `ClientIdentifier` are read by the client; keys are PascalCase and an
-unrecognised key is silently ignored. `RepoPath` and `repo_path` are both needed because the
-authoring tools disagree on the spelling: `cimiimport` reads `RepoPath`, while
-`makepkginfo`, `makecatalogs` and `manifestutil` read `repo_path`.
+unrecognised key is silently ignored. `RepoPath` is read by every authoring tool: `cimiimport`, `makepkginfo`, `makecatalogs`
+and `manifestutil`.
 
 `ClientIdentifier` is the name of the manifest this device asks for, and it is what step 7
 creates. Use whatever you like; `WORKSTATION-01` is a placeholder.

@@ -32,6 +32,7 @@
 - [Managed Software Center](Managed-Software-Center)
 - [Optional Installs](Optional-Installs-And-Self-Service)
 - [Featured Items](Featured-Items)
+- [Branding](client-resources-sync)
 - [Icons And Screenshots](Product-Icons-And-Screenshots)
 
 **Client configuration**

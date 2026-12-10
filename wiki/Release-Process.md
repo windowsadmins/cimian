@@ -13,8 +13,7 @@ The workflows live in `.github/workflows`: `ci.yml` and `release.yml`.
 uses a `windows-latest` runner with a 30-minute timeout, and a concurrency group
 that cancels an in-progress run when a new commit arrives on the same ref.
 
-The job checks out the repository with submodules, installs .NET SDK 10.0.x at
-preview quality, and then runs three commands: `dotnet restore CimianTools.sln`,
+The job checks out the repository with submodules, installs the .NET SDK that `global.json` pins, and then runs three commands: `dotnet restore CimianTools.sln`,
 `dotnet build CimianTools.sln --configuration Release --no-restore`, and
 `dotnet test tests/Cimian.Tests.csproj --configuration Release --no-build`. The
 test results are uploaded as a `.trx` artifact whether the
@@ -49,7 +48,7 @@ version the build stamps into every artifact.
 `contents: write` permission. In order, it:
 
 1. Checks out the repository with `submodules: recursive`, so `cimipkg` is present.
-2. Installs .NET SDK 10.0.x at preview quality.
+2. Installs the .NET SDK that `global.json` pins.
 3. Runs the packaging build, unsigned, pinned to the tag:
    `.\build.ps1 -NoSign -ReleaseVersion '<tag>'`.
 4. Verifies that the produced artifact and the tag agree.

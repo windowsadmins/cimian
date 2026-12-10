@@ -88,11 +88,11 @@ public class UpdateEngine : IDisposable
     /// reaches the fleet clears the loop. Only when the catalog predates that field
     /// (older, version-pinned makecatalogs) do we fall back to hashing the
     /// install-behavior fields here — a hand-picked list that misses fixes to
-    /// product_code/upgrade_code, installer switches, blocking_applications and the
-    /// like, which is exactly why the server-side stamp exists.
+    /// product_code/upgrade_code, blocking_applications and the like, which is exactly
+    /// why the server-side stamp exists.
     /// </para>
     /// </summary>
-    private static string ComputeCatalogFingerprint(CatalogItem item)
+    internal static string ComputeCatalogFingerprint(CatalogItem item)
     {
         var sb = new System.Text.StringBuilder(512);
 
@@ -119,6 +119,19 @@ public class UpdateEngine : IDisposable
         sb.Append(item.Installer?.Location ?? "");
         sb.Append('|');
         sb.Append(item.Installer?.Type ?? "");
+        sb.Append('|');
+        // Installer arguments change how the install runs as much as a script edit
+        // does: adding a quiet switch to an installer whose silent run hung is a fix
+        // the loop has to see, or it never retries with it.
+        sb.Append(string.Join('\n', item.Installer?.Switches ?? []));
+        sb.Append(':');
+        sb.Append(string.Join('\n', item.Installer?.Flags ?? []));
+        sb.Append(':');
+        sb.Append(string.Join('\n', item.Installer?.Args ?? []));
+        sb.Append(':');
+        sb.Append(item.Installer?.Subcommand ?? "");
+        sb.Append(':');
+        sb.Append(string.Join(',', item.Installer?.SuccessCodes ?? []));
         sb.Append('|');
         // Serialize installs array — covers path, md5, version, product_code changes
         if (item.Installs?.Count > 0)
@@ -386,10 +399,22 @@ public class UpdateEngine : IDisposable
                     _config.LogLevel = "DEBUG";
                 }
                 
-                // Recreate services with updated config
-                _manifestService = new ManifestService(_config);
-                _catalogService = new CatalogService(_config);
-                _downloadService = new DownloadService(_config);
+                // Preflight may have changed the repo URL or client cert. Build the
+                // replacements first so a failed reload leaves the current clients
+                // in place, then dispose the previous ones. The client certificate is
+                // shared, so it is reloaded only if its file setting changed.
+                var manifestService = new ManifestService(_config);
+                var catalogService = new CatalogService(_config);
+                var downloadService = new DownloadService(_config);
+                var previousManifest = _manifestService;
+                var previousCatalog = _catalogService;
+                var previousDownload = _downloadService;
+                _manifestService = manifestService;
+                _catalogService = catalogService;
+                _downloadService = downloadService;
+                previousManifest.Dispose();
+                previousCatalog.Dispose();
+                previousDownload.Dispose();
                 _installerService = new InstallerService(_config);
                 _installerService.SetSessionLogger(_sessionLogger);
             }
@@ -565,15 +590,22 @@ public class UpdateEngine : IDisposable
             // instead of generated solid-color fallbacks. Cosmetic: conditional
             // requests keep steady-state cost at one 304 per icon, and any
             // failure is logged and swallowed without affecting the run.
-            await new IconSyncService(_config).SyncAsync(
-                manifestItems
-                    .Where(mi => !string.IsNullOrEmpty(mi.Name))
-                    .Select(mi =>
-                    {
-                        catalogMap.TryGetValue(mi.Name.ToLowerInvariant(), out var cat);
-                        return (mi.Name, cat);
-                    }),
-                cancellationToken);
+            using (var iconSync = new IconSyncService(_config))
+            {
+                await iconSync.SyncAsync(
+                    manifestItems
+                        .Where(mi => !string.IsNullOrEmpty(mi.Name))
+                        .Select(mi =>
+                        {
+                            catalogMap.TryGetValue(mi.Name.ToLowerInvariant(), out var cat);
+                            return (mi.Name, cat);
+                        }),
+                    cancellationToken);
+            }
+
+            // MSC branding / preferences from client_resources/{ClientIdentifier}.zip
+            // (fallback site_default.zip). Cosmetic — same failure semantics as icons.
+            await new ClientResourcesSyncService(_config).SyncAsync(cancellationToken);
 
             // Exit if check-only mode
             if (_checkOnly)
@@ -866,10 +898,12 @@ public class UpdateEngine : IDisposable
                 uninstallOutcomes = await PerformUninstallsAsync(toUninstall, cancellationToken);
                 uninstallSuccess = uninstallOutcomes.All(o => o.Success);
 
-                // Consume satisfied self-serve removal requests so they are not
-                // re-queued and shown as pending every run (clean_up_managed_uninstalls).
-                await CleanUpSelfServeUninstallsAsync(uninstallOutcomes);
             }
+
+            // Consume satisfied self-serve removal requests so they are not re-queued and
+            // shown as pending every run (clean_up_managed_uninstalls). Refused ones and
+            // ones with nothing to remove are dropped too, so this runs with no uninstalls.
+            await CleanUpSelfServeUninstallsAsync(uninstallOutcomes);
 
             // Runs the postflight script once the session's reports are on disk, so
             // whatever it hands to the reporting client is this session's state.
@@ -1148,6 +1182,11 @@ public class UpdateEngine : IDisposable
             
             if (!catalogMap.TryGetValue(key, out var catalogItem))
             {
+                if (item.IsSelfServeRemoval)
+                {
+                    DecideSelfServeRemoval(null, () => false, out var notInCatalog);
+                    RecordSelfServeRemoval(item.Name, notInCatalog);
+                }
                 // Go behavior: items not in catalog with action=install are new installs
                 // But we need the catalog item for installation - log this discrepancy
                 ConsoleLogger.Detail($"    Item not in catalog: {item.Name} (action: {item.Action})");
@@ -1403,6 +1442,23 @@ public class UpdateEngine : IDisposable
                     break;
 
                 case "uninstall":
+                    if (item.IsSelfServeRemoval)
+                    {
+                        // Munki 7 processRemoval: in the catalog, removable, and installed.
+                        var decision = DecideSelfServeRemoval(catalogItem,
+                            () => _statusService.CheckUninstallStatus(catalogItem, _config.CachePath).NeedsAction,
+                            out var selfServeReason);
+                        if (decision == SelfServeRemovalDecision.Remove)
+                        {
+                            toUninstall.Add(catalogItem);
+                        }
+                        else
+                        {
+                            RecordSelfServeRemoval(item.Name, selfServeReason);
+                        }
+                        break;
+                    }
+
                     if (catalogItem.IsUninstallable())
                     {
                         // Check before removing: an item that is already gone would
@@ -2515,9 +2571,15 @@ public class UpdateEngine : IDisposable
     {
         try
         {
+            // Empty the folder rather than recreate it, so it keeps the permissions repair's
+            // SYSTEM and Administrators only ACL: a user able to open a catalog could hold it.
             if (Directory.Exists(_config.CatalogsPath))
             {
-                Directory.Delete(_config.CatalogsPath, true);
+                foreach (var entry in new DirectoryInfo(_config.CatalogsPath).EnumerateFileSystemInfos())
+                {
+                    if (entry is DirectoryInfo dir && (dir.Attributes & FileAttributes.ReparsePoint) == 0) dir.Delete(true);
+                    else entry.Delete();
+                }
             }
             Directory.CreateDirectory(_config.CatalogsPath);
             LogDebug($"Cleaned and recreated directory dirPath: {_config.CatalogsPath}");
@@ -3177,6 +3239,7 @@ public class UpdateEngine : IDisposable
                 1625 => "installation forbidden by system policy",
                 1638 => "another version of this product is already installed",
                 1639 => "invalid command line argument",
+                1641 => "success, and the installer has started a restart",
                 3010 => "success, but a restart is required",
                 _ => null
             };
@@ -3733,6 +3796,41 @@ public class UpdateEngine : IDisposable
     }
 
     /// <summary>
+    /// What the engine does with a Self Service removal request (Munki 7 processRemoval).
+    /// </summary>
+    internal static SelfServeRemovalDecision DecideSelfServeRemoval(CatalogItem? catalogItem,
+        Func<bool> needsRemoval, out string reason)
+    {
+        if (catalogItem == null)
+        {
+            reason = "it is not in the catalog";
+            return SelfServeRemovalDecision.Refused;
+        }
+        if (!catalogItem.IsUninstallable())
+        {
+            reason = "it is uninstallable: false, or has no way to be removed";
+            return SelfServeRemovalDecision.Refused;
+        }
+        if (!needsRemoval())
+        {
+            reason = "it is not installed";
+            return SelfServeRemovalDecision.NothingToDo;
+        }
+        reason = string.Empty;
+        return SelfServeRemovalDecision.Remove;
+    }
+
+    // Self Service removals that were refused or had nothing to do this run; dropped from
+    // SelfServeManifest.yaml at the end so they are not retried every run.
+    private readonly Dictionary<string, string> _settledSelfServeRemovals = new(StringComparer.OrdinalIgnoreCase);
+
+    private void RecordSelfServeRemoval(string name, string reason)
+    {
+        _settledSelfServeRemovals[name] = reason;
+        LogInfo($"Self-serve: not removing {name}: {reason}");
+    }
+
+    /// <summary>
     /// Consumes self-serve removal requests that have been satisfied: once the
     /// uninstaller for an item the user asked to remove has succeeded, its name is
     /// dropped from SelfServeManifest.managed_uninstalls. Without this a completed
@@ -3748,6 +3846,8 @@ public class UpdateEngine : IDisposable
         var removed = uninstallOutcomes
             .Where(o => o.Success)
             .Select(o => o.Name)
+            .Concat(_settledSelfServeRemovals.Keys)
+            .Concat(_manifestService.RefusedSelfServeRemovals.Keys)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (removed.Count == 0) return;
 
@@ -4125,9 +4225,20 @@ public class UpdateEngine : IDisposable
 
         _statusReporter?.Dispose();
         _sessionLogger?.Dispose();
+        _manifestService.Dispose();
+        _catalogService.Dispose();
+        _downloadService.Dispose();
 
         GC.SuppressFinalize(this);
     }
 
     #endregion
+}
+
+/// <summary>Outcome of the engine's Self Service removal gate.</summary>
+internal enum SelfServeRemovalDecision
+{
+    Remove,
+    NothingToDo,
+    Refused,
 }

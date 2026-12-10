@@ -10,7 +10,10 @@ using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI.Xaml.Navigation;
 using Microsoft.UI.Xaml.Shapes;
+using Cimian.Core.Branding;
+using Microsoft.UI.Xaml.Automation;
 using Cimian.GUI.ManagedSoftwareCenter.Models;
+using Cimian.GUI.ManagedSoftwareCenter.Services;
 using Cimian.GUI.ManagedSoftwareCenter.ViewModels;
 
 namespace Cimian.GUI.ManagedSoftwareCenter.Views;
@@ -26,30 +29,16 @@ public partial class SoftwarePage : Page
     // Carousel state
     private readonly DispatcherTimer _carouselTimer;
     private int _currentSlide = 0;
-    private readonly Image[] _bannerImages = new Image[3];
-    private readonly Ellipse[] _indicators = new Ellipse[3];
-    private readonly List<string> _brandingImagePaths = new();
+    private readonly List<Image> _bannerImages = new();
+    private readonly List<Ellipse> _indicators = new();
+    private IReadOnlyList<ResolvedBanner> _banners = [];
     private string? _selectedCategory;
-    
-    // Branding paths (like Munki's WebResources)
-    private static readonly string[] BrandingSearchPaths = new[]
-    {
-        @"C:\ProgramData\ManagedInstalls\branding"
-    };
 
     public SoftwarePage()
     {
         ViewModel = App.GetService<SoftwareViewModel>();
         InitializeComponent();
         DataContext = ViewModel;
-        
-        // Initialize carousel references
-        _bannerImages[0] = BannerImage1;
-        _bannerImages[1] = BannerImage2;
-        _bannerImages[2] = BannerImage3;
-        _indicators[0] = Indicator1;
-        _indicators[1] = Indicator2;
-        _indicators[2] = Indicator3;
         
         // Setup carousel timer (7.5 seconds like Munki)
         _carouselTimer = new DispatcherTimer
@@ -65,11 +54,11 @@ public partial class SoftwarePage : Page
         {
             try
             {
-                // Load branding images first
-                LoadBrandingImages();
+                // Resolve hero title, accent and banners from branding.yaml / Policies\Cimian.
+                await ApplyBrandingAsync();
                 
                 // Start carousel if we have images
-                if (_brandingImagePaths.Count > 1)
+                if (_banners.Count > 1)
                 {
                     _carouselTimer.Start();
                 }
@@ -136,72 +125,110 @@ public partial class SoftwarePage : Page
 
     #region Branding Images & Carousel
 
-    private void LoadBrandingImages()
+    /// <summary>
+    /// Applies the hero title (default / app_title / banner_title), the accent gradient
+    /// behind it, and the banner slides. A blank title collapses the overlay so a custom
+    /// image can stand alone.
+    /// </summary>
+    private async Task ApplyBrandingAsync()
     {
-        _brandingImagePaths.Clear();
-        
-        // Search for branding images in known paths
-        foreach (var basePath in BrandingSearchPaths)
+        var branding = App.GetService<IBrandingService>();
+        var current = branding.Reload();
+
+        HeroTitleText.Text = current.BannerTitle;
+        var visibility = current.ShowBannerTitle ? Visibility.Visible : Visibility.Collapsed;
+        HeroTitleText.Visibility = visibility;
+        HeroTitlePanel.Visibility = visibility;
+
+        if (BrandingTheme.HeroGradient(current.Accent) is { } gradient)
+            HeroGradientBorder.Background = gradient;
+
+        // The Featured tile follows the brand; the Updates tile keeps its orange,
+        // which reads as "needs attention" whatever the brand colour.
+        if (BrandingTheme.TileGradient(current.Accent) is { } tile)
+            FeaturedTile.Background = tile;
+
+        await LoadBannersAsync(branding, current.Banners);
+    }
+
+    /// <summary>
+    /// Builds one slide per banner, as Munki's showcase does. Slides with a link make the
+    /// banner clickable while they are showing.
+    /// </summary>
+    private async Task LoadBannersAsync(IBrandingService branding, IReadOnlyList<ResolvedBanner> banners)
+    {
+        CarouselContainer.Children.Clear();
+        CarouselIndicators.Children.Clear();
+        _bannerImages.Clear();
+        _indicators.Clear();
+        _currentSlide = 0;
+
+        var loaded = new List<ResolvedBanner>();
+        foreach (var banner in banners)
         {
-            if (!Directory.Exists(basePath)) continue;
-            
-            // Look for branding*.jpg, branding*.png
-            var imageFiles = Directory.GetFiles(basePath, "branding*.*")
-                .Where(f => f.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
-                           f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
-                           f.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase))
-                .OrderBy(f => f)
-                .Take(3)
-                .ToList();
-            
-            if (imageFiles.Count > 0)
+            var bitmap = await branding.LoadImageAsync(banner.ImagePath);
+            if (bitmap == null)
             {
-                _brandingImagePaths.AddRange(imageFiles);
-                break; // Use first directory that has images
+                System.Diagnostics.Debug.WriteLine($"Failed to load branding image: {banner.ImagePath}");
+                continue;
             }
-        }
-        
-        // Load images into Image controls
-        for (int i = 0; i < _bannerImages.Length; i++)
-        {
-            if (i < _brandingImagePaths.Count)
+
+            var index = loaded.Count;
+            var image = new Image
             {
-                try
-                {
-                    var bitmap = new BitmapImage(new Uri(_brandingImagePaths[i], UriKind.Absolute));
-                    _bannerImages[i].Source = bitmap;
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"Failed to load branding image: {ex.Message}");
-                }
-            }
+                Source = bitmap,
+                Stretch = Stretch.UniformToFill,
+                Opacity = index == 0 ? 1 : 0,
+            };
+            AutomationProperties.SetName(image, banner.Link != null
+                ? $"Banner {index + 1}, opens {banner.Link.Uri}"
+                : $"Banner {index + 1}");
+            CarouselContainer.Children.Add(image);
+            _bannerImages.Add(image);
+
+            var dot = new Ellipse
+            {
+                Width = 8,
+                Height = 8,
+                Fill = new SolidColorBrush(Microsoft.UI.Colors.White),
+                Margin = new Thickness(4, 0, 4, 0),
+            };
+            dot.Tapped += (_, e) =>
+            {
+                e.Handled = true;
+                ShowSlide(index);
+            };
+            CarouselIndicators.Children.Add(dot);
+            _indicators.Add(dot);
+
+            loaded.Add(banner);
         }
-        
-        // Update indicator visibility based on image count
+
+        _banners = loaded;
         UpdateCarouselIndicators();
-        
-        System.Diagnostics.Debug.WriteLine($"Loaded {_brandingImagePaths.Count} branding images");
+        System.Diagnostics.Debug.WriteLine($"Loaded {_banners.Count} branding images");
     }
 
     private void CarouselTimer_Tick(object? sender, object e)
     {
-        if (_brandingImagePaths.Count < 2) return;
-        
-        // Calculate next slide
-        int nextSlide = (_currentSlide + 1) % Math.Min(_brandingImagePaths.Count, 3);
-        
-        // Animate transition
-        AnimateToSlide(nextSlide);
-        
-        _currentSlide = nextSlide;
+        if (_banners.Count < 2) return;
+        AnimateToSlide((_currentSlide + 1) % _banners.Count);
+    }
+
+    /// <summary>Jumps to a slide and restarts the timer, so a chosen slide stays up.</summary>
+    private void ShowSlide(int index)
+    {
+        if (index < 0 || index >= _banners.Count || index == _currentSlide) return;
+        _carouselTimer.Stop();
+        AnimateToSlide(index);
+        if (_banners.Count > 1) _carouselTimer.Start();
     }
 
     private void AnimateToSlide(int slideIndex)
     {
         var duration = TimeSpan.FromMilliseconds(500);
         
-        for (int i = 0; i < _bannerImages.Length; i++)
+        for (int i = 0; i < _bannerImages.Count; i++)
         {
             var targetOpacity = (i == slideIndex) ? 1.0 : 0.0;
             var storyboard = new Storyboard();
@@ -216,21 +243,42 @@ public partial class SoftwarePage : Page
             storyboard.Children.Add(animation);
             storyboard.Begin();
         }
-        
+
+        _currentSlide = slideIndex;
         UpdateCarouselIndicators();
     }
 
     private void UpdateCarouselIndicators()
     {
-        int imageCount = Math.Min(_brandingImagePaths.Count, 3);
-        
         // Hide indicators if only one image or none
-        CarouselIndicators.Visibility = imageCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+        CarouselIndicators.Visibility = _banners.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         
-        for (int i = 0; i < _indicators.Length; i++)
+        for (int i = 0; i < _indicators.Count; i++)
         {
-            _indicators[i].Visibility = i < imageCount ? Visibility.Visible : Visibility.Collapsed;
             _indicators[i].Opacity = (i == _currentSlide) ? 1.0 : 0.5;
+        }
+    }
+
+    /// <summary>
+    /// Opens the showing slide's link: cimian:// (or a translated munki://) navigates inside
+    /// the app, http(s) opens the default browser.
+    /// </summary>
+    private async void HeroBanner_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (_currentSlide >= _banners.Count || _banners[_currentSlide].Link is not { } link)
+            return;
+
+        e.Handled = true;
+        try
+        {
+            if (link.Kind == BrandingLinkKind.Internal)
+                App.HandleProtocolActivation(link.Uri);
+            else
+                await Windows.System.Launcher.LaunchUriAsync(link.Uri);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Failed to open banner link {link.Uri}: {ex.Message}");
         }
     }
 
@@ -299,31 +347,58 @@ public partial class SoftwarePage : Page
     {
         if (sender is Button button && button.Tag is string category)
         {
-            _selectedCategory = category;
-            ViewModel.SelectedCategory = category;
-            
-            // Update header
-            SectionHeader.Text = category == "All" ? "All apps" : category;
-            
-            // Update button styles
-            foreach (var child in CategoryPillsPanel.Children)
+            SelectCategory(category);
+        }
+    }
+
+    /// <summary>
+    /// Selects a category pill, updates the All-apps section header, and syncs pill styles.
+    /// </summary>
+    private void SelectCategory(string category)
+    {
+        if (string.IsNullOrWhiteSpace(category))
+            category = "All";
+
+        _selectedCategory = category;
+        ViewModel.SelectedCategory = category;
+
+        // The Featured section has its own heading; this header is always the main app list.
+        SectionHeader.Text = IsAllCategory(category) ? "All apps" : category;
+
+        foreach (var child in CategoryPillsPanel.Children)
+        {
+            if (child is Button btn)
             {
-                if (child is Button btn)
-                {
-                    var isSelected = (string?)btn.Tag == category;
-                    btn.Style = isSelected
-                        ? (Style)this.Resources["CategoryPillButtonSelected"]
-                        : (Style)this.Resources["CategoryPillButton"];
-                }
+                var isSelected = (string?)btn.Tag == category;
+                btn.Style = isSelected
+                    ? (Style)this.Resources["CategoryPillButtonSelected"]
+                    : (Style)this.Resources["CategoryPillButton"];
             }
         }
+
+        // Featured is an All-only strip; hide it when browsing a specific category.
+        UpdateFeaturedSectionVisibility();
     }
 
     private void FeaturedButton_Click(object sender, TappedRoutedEventArgs e)
     {
-        _selectedCategory = "All";
-        ViewModel.SelectedCategory = "All";
-        SectionHeader.Text = "Featured";
+        // Banner "Featured" tile: jump to the Featured section on the Software page.
+        // Do not relabel the All-apps list — Featured already has its own heading above it.
+        SelectCategory("All");
+
+        // Defer scroll until after Featured becomes visible and layout runs (e.g. coming
+        // from a category where the section was collapsed).
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (FeaturedSection.Visibility != Visibility.Visible)
+                return;
+
+            FeaturedSection.StartBringIntoView(new BringIntoViewOptions
+            {
+                AnimationDesired = true,
+                VerticalAlignmentRatio = 0.0 // Pin the Featured heading near the top of the viewport
+            });
+        });
     }
 
     private void UpdatesButton_Click(object sender, TappedRoutedEventArgs e)
@@ -336,6 +411,22 @@ public partial class SoftwarePage : Page
 
     #region UI State Management
 
+    private static bool IsAllCategory(string? category) =>
+        string.IsNullOrEmpty(category) ||
+        string.Equals(category, "All", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Featured items only belong on the All browse view — not under category filters.
+    /// </summary>
+    private void UpdateFeaturedSectionVisibility()
+    {
+        var showFeatured = ViewModel.HasFeaturedItems
+            && !ViewModel.IsLoading
+            && IsAllCategory(_selectedCategory ?? ViewModel.SelectedCategory);
+
+        FeaturedSection.Visibility = showFeatured ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void UpdateUIState()
     {
         LoadingIndicator.IsActive = ViewModel.IsLoading;
@@ -344,7 +435,7 @@ public partial class SoftwarePage : Page
         var hasItems = ViewModel.Items?.Count > 0;
         SoftwareGrid.Visibility = hasItems && !ViewModel.IsLoading ? Visibility.Visible : Visibility.Collapsed;
         EmptyState.Visibility = !hasItems && !ViewModel.IsLoading ? Visibility.Visible : Visibility.Collapsed;
-        FeaturedSection.Visibility = ViewModel.HasFeaturedItems && !ViewModel.IsLoading ? Visibility.Visible : Visibility.Collapsed;
+        UpdateFeaturedSectionVisibility();
         
         if (!hasItems)
         {
@@ -371,9 +462,10 @@ public partial class SoftwarePage : Page
                     BuildCategoryPills();
                     break;
                 case nameof(ViewModel.SelectedCategory):
-                    SectionHeader.Text = ViewModel.SelectedCategory == "All" || string.IsNullOrEmpty(ViewModel.SelectedCategory) 
-                        ? "All apps" 
+                    SectionHeader.Text = IsAllCategory(ViewModel.SelectedCategory)
+                        ? "All apps"
                         : ViewModel.SelectedCategory;
+                    UpdateFeaturedSectionVisibility();
                     break;
             }
         });

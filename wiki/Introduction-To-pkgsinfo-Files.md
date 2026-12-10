@@ -27,8 +27,8 @@ recursively, so you can organise it into subdirectories however you like — by 
 category, by team. The subdirectory layout carries no meaning; it is purely for your own
 navigation.
 
-Only files with the extension `.yaml` are scanned. A file named `ExampleApp.yml` is
-invisible to `makecatalogs` and its package silently does not exist.
+`makecatalogs` scans files with the extension `.yaml` or `.yml`, and skips any file or
+folder whose name starts with a dot.
 
 `pkgs/` holds the payloads themselves. The `installer.location` key in a pkgsinfo is a path
 relative to `pkgs/`, so a pkgsinfo declaring `location: apps/ExampleApp-1.2.0.msi` refers to

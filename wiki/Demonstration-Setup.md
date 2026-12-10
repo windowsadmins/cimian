@@ -119,8 +119,8 @@ Invoke-WebRequest http://localhost:8080/catalogs/All.yaml -UseBasicParsing | Sel
 ## 4. Configure the machine as both client and admin workstation
 
 One file does both jobs. The client reads PascalCase keys and ignores everything else;
-`cimiimport` reads `RepoPath`; `makecatalogs` and `manifestutil` read `repo_path`. Setting
-all of them keeps the whole toolchain pointed at the same place.
+`cimiimport`, `makepkginfo`, `makecatalogs` and `manifestutil` all read `RepoPath`, so
+one key keeps the whole toolchain pointed at the same place.
 
 On an arm64 machine, use `arm64` for `DefaultArch`.
 
@@ -129,7 +129,6 @@ Set-Content -Encoding utf8 -Path C:\ProgramData\ManagedInstalls\Config.yaml -Val
 SoftwareRepoURL: http://localhost:8080
 ClientIdentifier: WORKSTATION-01
 RepoPath: C:\CimianRepo
-repo_path: C:\CimianRepo
 DefaultCatalog: Production
 DefaultArch: x64
 '@

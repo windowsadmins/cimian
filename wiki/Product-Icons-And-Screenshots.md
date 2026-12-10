@@ -177,10 +177,11 @@ an empty string.
 
 ## Related client-side artwork
 
-Two other image locations affect the look of MSC, and neither is synced from the repository —
-put the files on the device with your management tooling:
+Two other image locations affect the look of MSC. Neither is the `icons/` directory; both are
+filled from the `client_resources` zip described in
+[Branding Managed Software Center](client-resources-sync):
 
-- `C:\ProgramData\ManagedInstalls\branding\branding*.png|jpg|jpeg` — up to three images that
+- `C:\ProgramData\ManagedInstalls\branding\branding*.png|jpg|jpeg` — the images that
   cross-fade in the hero banner on the Software page.
 - `C:\ProgramData\ManagedInstalls\client_resources\sidebar_header.png` (or `.jpg`) — the
   image shown at the top of the navigation pane.

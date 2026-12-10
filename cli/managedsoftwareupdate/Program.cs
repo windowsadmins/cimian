@@ -40,9 +40,18 @@ public class Program
         // Parse command line arguments
         var parseResult = Parser.Default.ParseArguments<Options>(processedArgs);
         
-        return await parseResult.MapResult(
-            async (Options opts) => await RunAsync(opts),
-            errors => Task.FromResult(1));
+        try
+        {
+            return await parseResult.MapResult(
+                async (Options opts) => await RunAsync(opts),
+                errors => Task.FromResult(1));
+        }
+        catch (ConfigurationRefusedException ex)
+        {
+            ConsoleLogger.Error(ex.Message);
+            ConsoleLogger.Error("Stopping: managedsoftwareupdate does not run without a trusted, readable configuration.");
+            return 1;
+        }
     }
 
     /// <summary>
@@ -83,6 +92,14 @@ public class Program
 
     private static async Task<int> RunAsync(Options options)
     {
+        // Re-check ManagedInstalls before anything here reads from it (Config.yaml first).
+        // The installer runs the full repair; this shallow pass catches what changed since.
+        // It does nothing unless running as SYSTEM or an elevated administrator.
+        if (!options.RepairPermissions)
+        {
+            ManagedInstallsSecurity.Repair(message => ConsoleLogger.Info($"Permissions: {message}"), deep: false);
+        }
+
         // Handle special flags that exit immediately
         if (options.ShowConfig)
         {
@@ -105,17 +122,17 @@ public class Program
 
         if (options.CacheStatus)
         {
-            return ShowCacheStatus();
+            return WithCacheAccess(ShowCacheStatus);
         }
 
         if (options.ValidateCache)
         {
-            return ValidateCache();
+            return WithCacheAccess(ValidateCache);
         }
 
         if (options.CleanCache)
         {
-            return CleanCache();
+            return WithCacheAccess(CleanCache);
         }
 
         // Handle loop guard flags
@@ -157,6 +174,11 @@ public class Program
         if (options.SelfCheck)
         {
             return SelfCheck();
+        }
+
+        if (options.RepairPermissions)
+        {
+            return RepairPermissions();
         }
 
         // Handle preflight-only: run preflight and exit
@@ -218,7 +240,7 @@ public class Program
             }
 
             // Create and run update engine
-            var engine = new UpdateEngine(config);
+            using var engine = new UpdateEngine(config);
 
             var result = await engine.RunAsync(
                 checkOnly: options.CheckOnly,
@@ -238,6 +260,8 @@ public class Program
         }
         finally
         {
+            // Delete the client certificate's machine key before another run can start.
+            SharedClientCertificate.Release();
             ReleaseSingleInstance();
         }
     }
@@ -270,6 +294,7 @@ public class Program
         Console.WriteLine($"  AuthUser: {(string.IsNullOrEmpty(config.AuthUser) ? "(not set)" : "***")}");
         Console.WriteLine($"  AuthToken: {(string.IsNullOrEmpty(config.AuthToken) ? "(not set)" : "***")}");
         Console.WriteLine($"  AdditionalHttpHeaders: {DescribeAdditionalHttpHeaders(config.AdditionalHttpHeaders)}");
+        Console.WriteLine($"  AdditionalHttpHeadersHttpsOnly: {config.AdditionalHttpHeadersHttpsOnly}");
 
         return 0;
     }
@@ -362,11 +387,28 @@ public class Program
         }
     }
 
+    /// <summary>
+    /// Cache\ is open only to SYSTEM and Administrators. Say so plainly rather than
+    /// failing with a stack trace when someone runs a cache command without elevation.
+    /// </summary>
+    private static int WithCacheAccess(Func<int> command)
+    {
+        try
+        {
+            return command();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine("The download cache is readable only by SYSTEM and administrators. Run this from an elevated prompt.");
+            return 1;
+        }
+    }
+
     private static int ShowCacheStatus()
     {
         var configService = new ConfigurationService();
         var config = configService.LoadConfig();
-        var downloadService = new DownloadService(config);
+        using var downloadService = new DownloadService(config);
 
         var (fileCount, totalSize, corruptCount) = downloadService.GetCacheStatus();
 
@@ -442,7 +484,7 @@ public class Program
 
         var configService = new ConfigurationService();
         var config = configService.LoadConfig();
-        var downloadService = new DownloadService(config);
+        using var downloadService = new DownloadService(config);
 
         downloadService.ValidateAndCleanCache();
 
@@ -495,11 +537,12 @@ public class Program
         Console.WriteLine("Cleaning Cimian Cache");
         Console.WriteLine("════════════════════════════");
 
-        // %ProgramData%\ManagedInstalls\Cache. This used to build its own
-        // %ProgramData%\Cimian\Cache, which is not where the cache has ever been, so
-        // the command found no directory, reported nothing to clean and exited 0 while
-        // the real cache kept growing.
-        return CleanCacheDirectory(CimianPaths.CacheDir);
+        // Clean the cache the client actually downloads into: the configured CachePath,
+        // after LoadConfig has constrained it (anything unsafe falls back to
+        // %ProgramData%\ManagedInstalls\Cache), so this never deletes outside a cache.
+        var config = new ConfigurationService().LoadConfig();
+        Console.WriteLine($"Cache Path: {config.CachePath}");
+        return CleanCacheDirectory(config.CachePath);
     }
 
     /// <summary>
@@ -665,6 +708,21 @@ public class Program
             ConsoleLogger.Error($"Error restarting service: {ex.Message}");
             return 1;
         }
+    }
+
+    /// <summary>
+    /// --repair-permissions: run by the installer on every install and upgrade, as SYSTEM or
+    /// an elevated administrator. Walks all of ManagedInstalls and any CachePath outside it;
+    /// see ManagedInstallsSecurity. Exits 1 when something security-critical could not be
+    /// secured.
+    /// </summary>
+    private static int RepairPermissions()
+    {
+        var ok = ManagedInstallsSecurity.Repair(Console.WriteLine, deep: true);
+        Console.WriteLine(ok
+            ? "[repair-permissions] ManagedInstalls permissions are in place"
+            : "[repair-permissions] ManagedInstalls could not be secured; see the ERROR lines above and the Application event log (source Cimian)");
+        return ok ? 0 : 1;
     }
 
     /// <summary>
@@ -1120,6 +1178,9 @@ public class Options
 
     [Option("self-check", Required = false, HelpText = "Verify Cimian installation health and exit (used by the Watchdog scheduled task)")]
     public bool SelfCheck { get; set; }
+
+    [Option("repair-permissions", Required = false, HelpText = "Reset the permissions on ManagedInstalls and exit (run by the installer)")]
+    public bool RepairPermissions { get; set; }
 
     // Cache management flags
     [Option("validate-cache", Required = false, HelpText = "Validate cache integrity and remove corrupt files")]

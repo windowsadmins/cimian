@@ -40,10 +40,10 @@ value for that invocation only.
 
 The keys are written in PascalCase: `RepoPath`, `CloudProvider`, `CloudBucket`,
 `DefaultCatalog`, `DefaultArch` and `OpenImportedYaml`. Other keys already in the file are
-kept. Note that [makecatalogs](makecatalogs), [makepkginfo](makepkginfo) and
-[manifestutil](manifestutil) look for a lower-case `repo_path` key instead, so the
-`RepoPath` that `--config` writes does not configure them. `cimiimport` passes its repo path
-to `makecatalogs` explicitly, so its own catalog rebuilds are unaffected.
+kept, and a lower-case `repo_path` left by older tooling is removed when `RepoPath` is
+written. [makecatalogs](makecatalogs), [makepkginfo](makepkginfo) and
+[manifestutil](manifestutil) read the same `RepoPath` key, so one configuration points the
+whole toolchain at the repository.
 
 ## What it does, end to end
 

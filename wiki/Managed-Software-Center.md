@@ -72,20 +72,30 @@ An administrator can reorder or trim the navigation pane with `sidebar_items` in
 and `updates` are accepted — History cannot be included in a custom sidebar, though it stays
 reachable in the default list.
 
-`C:\ProgramData\ManagedInstalls\client_resources\branding.yaml` accepts one key,
-`app_title`, which replaces the window title and the app title text. A file named
-`sidebar_header.png` or `sidebar_header.jpg` in the same directory is shown as the pane
-header image.
+`C:\ProgramData\ManagedInstalls\client_resources\branding.yaml`, or the matching machine
+policy values, set the app title, hero title, accent colour, logo, window icon, sidebar
+header image and banner carousel, and the same branding applies to the CimianStatus
+window. A `branding.yaml` and its images normally arrive in a `client_resources` zip that
+`managedsoftwareupdate` downloads from the repository. See
+[Branding Managed Software Center](client-resources-sync).
+
+The footer also shows a **Help** item when `help_url` in
+`C:\ProgramData\ManagedInstalls\preferences.yaml`, or the `HelpURL` policy value, is an
+absolute `http` or `https` URL; it opens that page in the default browser. Policy wins, and an
+empty policy value hides Help. `preferences.yaml` `category_icons`, or the `CategoryIcons`
+policy value, maps category names to the glyphs shown on the category chips and cards. See
+[Configuring Clients With Intune](Configuring-Clients-With-Intune).
 
 ## Software
 
 The catalog browser, and the page MSC opens on.
 
-At the top is a hero banner. If `C:\ProgramData\ManagedInstalls\branding\` contains files
-matching `branding*.png`, `branding*.jpg` or `branding*.jpeg`, the first three (in name
-order) cross-fade on a timer with clickable indicator dots; with no such files the banner is
-a plain gradient. Nothing in Cimian copies those images down from the repo — put them on the
-machine yourself, with your management tooling.
+At the top is a hero banner. The slides come from `banners` in `branding.yaml`, each with an
+optional link, or otherwise from every file in `C:\ProgramData\ManagedInstalls\branding\`
+matching `branding*.png`, `branding*.jpg` or `branding*.jpeg`, in name order. They cross-fade
+on a timer with clickable indicator dots; with no images the banner is a plain gradient in
+the accent colour. The images arrive in the `client_resources` zip described under
+[Branding Managed Software Center](client-resources-sync).
 
 Beside the banner are two tiles: **Featured**, which filters the list to featured items, and
 **Updates**, which jumps to the Updates page.
@@ -304,6 +314,7 @@ mirrored down automatically; see
 
 - [Optional Installs And Self Service](Optional-Installs-And-Self-Service)
 - [Featured Items](Featured-Items)
+- [Branding Managed Software Center](client-resources-sync)
 - [Product Icons And Screenshots](Product-Icons-And-Screenshots)
 - [Manifests](Manifests)
 - [Supported pkgsinfo Keys](Supported-pkgsinfo-Keys)

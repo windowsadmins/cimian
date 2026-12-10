@@ -30,10 +30,9 @@ it is missing it prints `Error: Config file not found at ...` and exits 1. Outsi
 the file is parsed but none of its values are used — but it must be there, and a file
 that is not valid YAML fails the run with exit 1.
 
-For `--new`, the config must also carry a repo path, under the key `repo_path`. The error
-message when it is absent says to set `'RepoPath'`; the key the parser reads is `repo_path`. A
-`Config.yaml` written only by `cimiimport --config` has `RepoPath` and no `repo_path`, so
-`--new` fails on it.
+For `--new`, the config must also carry a repo path, under the key `RepoPath`, which is what
+`cimiimport --config` writes. The older lower-case `repo_path` is still read. Without either,
+`--new` fails with a message asking you to set `RepoPath`.
 
 ## What it infers, per installer type
 
@@ -228,7 +227,7 @@ target machine, so for an EXE or nupkg it is essentially always wrong and must b
 makepkginfo --new ExampleApp
 ```
 
-That writes `<repo_path>\pkgsinfo\ExampleApp.yaml`, creating `pkgsinfo\` if needed, and
+That writes `<RepoPath>\pkgsinfo\ExampleApp.yaml`, creating `pkgsinfo\` if needed, and
 prints `New pkgsinfo created: ...`. The content is:
 
 ```yaml

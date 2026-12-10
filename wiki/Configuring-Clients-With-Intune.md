@@ -9,8 +9,11 @@ itself, see [Deploying Cimian With Intune](Deploying-Cimian-With-Intune).
 
 Read this first, because it decides your whole approach.
 
-Cimian reads exactly **four** settings from a registry policy key. Everything
-else in [Client Configuration](Client-Configuration) — catalogs, authentication,
+The client engine, `managedsoftwareupdate`, reads exactly **four** settings from a
+registry policy key. Managed Software Center and CimianStatus read a few more from
+the same key, for branding, the Help link and category icons; those are covered
+under [Policy values for Managed Software Center](#policy-values-for-managed-software-center)
+below. Everything else in [Client Configuration](Client-Configuration) — catalogs, authentication,
 loop-guard tuning, script behaviour, auto-removal, client certificates — can only
 be set in `Config.yaml`, and `Config.yaml` can only reach a device as a file. It
 has no MDM surface at all.
@@ -40,13 +43,67 @@ HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Cimian
 Both numeric values accept a DWORD or a numeric string, because a Policy CSP
 delivers ADMX decimal elements either way depending on the profile type.
 
-Any other value you write under this key is ignored. There is no policy override
+The engine ignores any other value under this key. There is no policy override
 for `Catalogs`, for any authentication setting, or for anything else.
 
 The key is read on every configuration load, so the override applies to every run
 including runs where `Config.yaml` is missing or unparseable, and it always wins
 over the file. Removing a value from the key restores whatever the file says at
 the next run.
+
+## Policy values for Managed Software Center
+
+Managed Software Center and the CimianStatus window read these values from the same
+key, `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Cimian`. They never reach
+`managedsoftwareupdate`, and a policy value that exists wins over the matching
+`branding.yaml` or `preferences.yaml` entry.
+
+| Value name | Type | Matches | Effect |
+|---|---|---|---|
+| `AppTitle` | `REG_SZ` | `app_title` in `branding.yaml` | Window, title-bar and taskbar name. Also the hero title when `BannerTitle` is unset. |
+| `BannerTitle` | `REG_SZ` | `banner_title` | Software page hero heading. An empty string hides it. |
+| `AccentColor` | `REG_SZ` | `accent_color` | Accent colour as `#RRGGBB`. |
+| `Logo` | `REG_SZ` | `logo` | Title-bar logo, as a file name in the branding folders. |
+| `AppIcon` | `REG_SZ` | `app_icon` | Window and taskbar `.ico`, as a file name in the branding folders. |
+| `SidebarHeader` | `REG_SZ` | `sidebar_header` | Image above the sidebar, as a file name in the branding folders. |
+| `HelpURL` | `REG_SZ` | `help_url` in `preferences.yaml` | Absolute `http` or `https` URL opened by the **Help** item in the footer. |
+| `CategoryIcons` | `REG_MULTI_SZ`, or a subkey | `category_icons` in `preferences.yaml` | Category name to icon, replacing the YAML map. |
+
+For the branding values an empty value counts as unset, except `BannerTitle`, where
+empty hides the hero heading. A value that cannot be used, such as a colour that is
+not `#RRGGBB`, falls back to `branding.yaml` and then the default. `Logo`, `AppIcon`
+and `SidebarHeader` name files delivered in the `client_resources` zip; they cannot
+point anywhere else. The full branding guide, including banners and banner links, is
+[Branding Managed Software Center](client-resources-sync).
+
+For `HelpURL` the presence of the value name matters. An empty string hides Help even
+when `preferences.yaml` sets `help_url`, and omitting the value leaves the YAML in
+effect. A value that is not an absolute `http` or `https` URL also leaves Help hidden.
+
+For `CategoryIcons`, each icon is a built-in key such as `utilities`, `browsers`,
+`security` or `gaming`, a Segoe MDL2 hex codepoint such as `E90F` or `0xE90F`, or a
+single glyph character. Presence of either form replaces `category_icons` entirely,
+and an empty value clears the overrides, leaving the built-in icons. The first form is a
+`REG_MULTI_SZ` value named `CategoryIcons`, one line per category, written
+`Category=icon` or `Category: icon`:
+
+```
+PDF Tools=utilities
+IT Tools=E8FD
+```
+
+The second form is a `CategoryIcons` subkey holding one `REG_SZ` per category, with
+the category as the value name and the icon as the data. Where the value exists, the
+value form is read first.
+
+This script sets two of them:
+
+```powershell
+$key = 'HKLM:\SOFTWARE\Policies\Cimian'
+New-Item -Path $key -Force | Out-Null
+New-ItemProperty -Path $key -Name 'AccentColor' -Value '#0B5CAD' -PropertyType String -Force | Out-Null
+New-ItemProperty -Path $key -Name 'HelpURL' -Value 'https://help.example.com' -PropertyType String -Force | Out-Null
+```
 
 ## Delivering the policy values
 
@@ -61,7 +118,7 @@ That leaves three practical routes.
 
 ### Author and ingest an ADMX
 
-Write an ADMX/ADML pair whose policy elements write the four values above under
+Write an ADMX/ADML pair whose policy elements write the four values above, and any of the Managed Software Center values, under
 `SOFTWARE\Policies\Cimian`, ingest it with the Policy CSP's `ADMXInstall` node in
 a custom OMA-URI profile, and then configure the resulting policies. This is the
 route the client was designed around, and it gives you a real Intune policy with

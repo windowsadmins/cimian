@@ -111,6 +111,8 @@ All binaries are built for both x64 and arm64 architectures and installed to `C:
 
 ## Repository Structure
 
+See [runtime architecture and contribution boundaries](docs/runtime-architecture.md) for the models, status application, progress transport and update-process boundaries used by the client.
+
 A typical Cimian repository follows this structure:
 
 ```
@@ -199,9 +201,12 @@ cimitrigger.exe debug
 
 Cimian is distributed in multiple formats to support different deployment scenarios:
 
-- **MSI Packages**: `Cimian-x64-{version}.msi` and `Cimian-arm64-{version}.msi` for traditional Windows deployment
-- **NuGet Packages**: `CimianTools-x64-{version}.nupkg` and `CimianTools-arm64-{version}.nupkg` for Chocolatey-based deployment  
-- **Intune Packages**: `.intunewin` files for Microsoft Intune deployment
+- **MSI Packages**: `CimianTools-x64-{version}.msi` and `CimianTools-arm64-{version}.msi` for traditional Windows deployment
+- **NuGet Packages**: `CimianTools-x64-{version}.nupkg` and `CimianTools-arm64-{version}.nupkg` for Chocolatey-based deployment
+- **Raw Binaries**: `CimianTools-x64-{version}.zip` and `CimianTools-arm64-{version}.zip`
+- **Intune Packages**: `CimianTools-{arch}-{version}.intunewin` files for Microsoft Intune deployment
+
+For HTTPS origins, authentication gateways and signed object-storage redirects, see [hosting a Cimian repository](docs/cloud-repositories.md).
 
 ### Quick Start
 
@@ -306,7 +311,6 @@ The build system uses environment variables for sensitive configuration data suc
 
 2. Edit `.env` with your organization's certificate information:
    ```
-   CIMIAN_CERT_CN=YourOrganization Enterprise Certificate
    CIMIAN_CERT_SUBJECT=YourOrganization
    ```
 
@@ -314,10 +318,12 @@ The build system uses environment variables for sensitive configuration data suc
 
 | Variable | Description | Example |
 |----------|-------------|---------|
-| `CIMIAN_CERT_CN` | Full certificate common name | `"Contoso Enterprise Certificate"` |
-| `CIMIAN_CERT_SUBJECT` | Certificate subject pattern for auto-detection | `"Contoso"` |
-| `CIMIAN_CERT_THUMBPRINT` | (Optional) Override certificate thumbprint | `"1234567890ABCDEF..."` |
-| `CIMIAN_CERT_STORE` | (Optional) Certificate store location | `"CurrentUser"` or `"LocalMachine"` |
+| `CIMIAN_CERT_SUBJECT` | Subject match for the signing certificate. The newest matching certificate with a private key in `CurrentUser\My`, then `LocalMachine\My`, is used. | `"Contoso"` |
+| `CIMIAN_MSI_KEEP_PDB` | (Optional) Set to `1` to keep `.pdb` files in the MSI payload | `1` |
+| `CIMIAN_MSI_PAYLOAD_SOFT_CAP_MB` | (Optional) MSI payload size that triggers a warning; default 250 | `250` |
+| `CIMIAN_MSI_PAYLOAD_HARD_CAP_MB` | (Optional) MSI payload size that fails the build; default 0 (off) | `400` |
+
+To sign with a specific certificate instead, pass its thumbprint: `.uild.ps1 -Sign -Thumbprint <thumbprint>`.
 
 > **Security Note**: The `.env` file is automatically ignored by git and should never be committed. Always use `.env.example` as a template for new environments.
 
@@ -530,7 +536,7 @@ installer:
 # What files this package installs
 installs:
   - type: file
-    path: "C:\Program Files\Adobe\Acrobat DC\Reader\AcroRd32.exe"
+    path: 'C:\Program Files\Adobe\Acrobat DC\Reader\AcroRd32.exe'
     md5checksum: "d41d8cd98f00b204e9800998ecf8427e"
     version: "24.003.20054"
 
@@ -573,7 +579,7 @@ installer:
 # Installation tracking
 installs:
   - type: file
-    path: "C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\devenv.exe"
+    path: 'C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\devenv.exe'
     version: "17.8.34316.72"
 
 # Custom scripts
@@ -681,13 +687,13 @@ installer:
 # Multiple file installations tracked
 installs:
   - type: file
-    path: "C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE"
+    path: 'C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE'
     version: "16.0.17126.20132"
   - type: file  
-    path: "C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE"
+    path: 'C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE'
     version: "16.0.17126.20132"
   - type: file
-    path: "C:\Program Files\Microsoft Office\root\Office16\POWERPNT.EXE" 
+    path: 'C:\Program Files\Microsoft Office\root\Office16\POWERPNT.EXE' 
     version: "16.0.17126.20132"
 
 # Prerequisites and dependencies

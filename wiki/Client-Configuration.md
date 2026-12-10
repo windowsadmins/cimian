@@ -76,8 +76,15 @@ not by this file — see [How Cimian Runs](How-Cimian-Runs).
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `CachePath` | string | `%ProgramData%\ManagedInstalls\Cache` | Root of the download cache. An explicitly blank value resets to the default. |
+| `CachePath` | string | `%ProgramData%\ManagedInstalls\Cache` | Root of the download cache. An explicitly blank value resets to the default, and so does an unsafe one (see below). |
 | `CacheRetentionDays` | int (days) | `30` | Cached payloads whose last-write time is older than this are deleted at the start of each run, before downloading. `0` or a negative value disables pruning entirely. |
+
+Inside `C:\ProgramData\ManagedInstalls` only `Cache\` and folders under it count as a
+cache. A `CachePath` elsewhere is used only when the folder already exists, is not a
+network path, a drive root, `%ProgramData%`, `%SystemRoot%`, `%ProgramFiles%` or the
+profiles folder, and is protected and closed to everyone but SYSTEM and
+Administrators. Anything else logs a warning and falls back to the default cache,
+because SYSTEM installs whatever it downloads there.
 
 Cimian keeps only one retention window for the cache. There is no per-package
 retention and no size cap. See [The Download Cache](The-Download-Cache).
@@ -140,6 +147,9 @@ addition to whichever header is chosen.
 | `SoftwareRepoCACertificate` | string | none | CA certificate used to validate the repository's TLS certificate. Chain validation is still performed against this root; it is not a blind-accept switch. |
 | `UseClientCertificateCNAsClientIdentifier` | bool | `false` | Use the client certificate's common name as the primary manifest name, ahead of `ClientIdentifier`. |
 | `AdditionalHttpHeaders` | list of string | none | Extra headers sent with every request, each written `Name: value`. See below. |
+| `AdditionalHttpHeadersHttpsOnly` | bool | `false` | Send the repository credential and `AdditionalHttpHeaders` only on `https` requests; a plain `http` request goes without them. |
+| `ClientResourceURL` | string | `{SoftwareRepoURL}/client_resources` | Where the branding `client_resources` zip is downloaded from. See [Branding Managed Software Center](client-resources-sync). |
+| `ClientResourcesFilename` | string | none | The zip to try first, ahead of the names built from the client's identity. `.zip` is added when it has no extension. |
 
 The Basic credential in the registry is `HKLM\SOFTWARE\Cimian` value
 `AuthHeader`, holding a Base64 blob protected with DPAPI at machine scope. It is
@@ -198,7 +208,7 @@ used. Policy is applied on every load path, including the paths taken when
 `Config.yaml` is missing or fails to parse — so a client with no configuration
 file at all still honours policy.
 
-**Only four values are honoured, and no others:**
+**`managedsoftwareupdate` honours only four values, and no others:**
 
 | Value name | Registry type | Applied when |
 |---|---|---|
@@ -207,8 +217,11 @@ file at all still honours policy.
 | `InstallerTimeout` | `REG_DWORD` or `REG_SZ` holding an integer | The value is 60 or greater. |
 | `CacheRetentionDays` | `REG_DWORD` or `REG_SZ` holding an integer | The value is 0 or greater. |
 
-Anything else you place under that key is ignored. There is no policy override
+The engine ignores anything else under that key. There is no policy override
 for catalogs, authentication, loop-guard settings, script behaviour or logging.
+Managed Software Center and CimianStatus read further values from the same key, for
+branding, the Help link and category icons; see
+[Configuring Clients With Intune](Configuring-Clients-With-Intune).
 
 Cimian does not read `HKLM\SOFTWARE\Cimian\Config`. That key appears in older
 documentation and has never been consulted by the client.

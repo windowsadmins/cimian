@@ -6,30 +6,15 @@ window with a status line, a progress bar and a collapsible log tail, and it is
 launched for you by [cimiwatcher](cimiwatcher) or [cimitrigger](cimitrigger)
 rather than run by hand.
 
-Read the first section before anything else: the Cimian source tree contains two
-different programs that both produce an assembly named `cimistatus`, and only one
-of them ships.
+The project is `gui/CimianStatus`, and it builds `C:\Program Files\Cimian\cimistatus.exe`,
+the binary the installers place in `C:\Program Files\Cimian` and that `cimiwatcher` and
+`cimitrigger` look for. There is no console `cimistatus`. To read service state,
+configuration or logs from a client, use `managedsoftwareupdate --show-config`,
+`sc query CimianWatcher`, and the session logs under
+`C:\ProgramData\ManagedInstalls\logs`.
 
-## Two programs, one name
-
-| | Where it comes from | Ships? |
-|---|---|---|
-| **CimianStatus** — a desktop progress window | `gui/CimianStatus` | **Yes.** This is `C:\Program Files\Cimian\cimistatus.exe`. |
-| **cimistatus CLI** — a console status reporter | `cli/cimistatus` | No. It is part of the solution and compiles, but the release build does not produce it and no installer contains it. |
-
-Both projects declare the assembly name `cimistatus`, but the build only maps the
-tool name `cimistatus` to the desktop project, and that is the binary the
-installers place in `C:\Program Files\Cimian` and that `cimiwatcher` and
-`cimitrigger` look for. On a managed client, `cimistatus.exe` is the window.
-
-The console project exists in the source tree and offers `service`, `logs`,
-`config` and `diag` subcommands that summarise service state, log directories and
-configuration. Because it is not built or shipped, do not write tooling that
-depends on it. To get the same information from a client, use
-`managedsoftwareupdate --show-config`, `sc query CimianWatcher`, and the session
-logs under `C:\ProgramData\ManagedInstalls\logs`.
-
-Everything below describes the shipped desktop program.
+It carries the organisation's branding when one is configured; see
+[Branding Managed Software Center](client-resources-sync).
 
 ## What it does
 
