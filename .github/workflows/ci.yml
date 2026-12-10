@@ -30,8 +30,7 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '10.0.x'
-          dotnet-quality: preview
+          global-json-file: global.json
 
       # No NuGet caching: actions/cache@v4 throws on Node 24 runners (DEP0169
       # url.parse) and setup-dotnet's built-in cache crashes on its tar/zstd
