@@ -4087,7 +4087,12 @@ public class UpdateEngine : IDisposable
         // warning and a 24h suppression, so every bootstrap and provisioning
         // helper lights up as a broken pkgsinfo the moment it runs. There is
         // nothing to verify for them.
-        if (item.OnDemand)
+        //
+        // Recurring items are the same case: idempotent maintenance scripts whose
+        // installcheck reports work whenever there is any, so a check straight after
+        // a run can legitimately still find some (a file in use, a cache refilled).
+        // LoopGuard already exempts them; this probe must too.
+        if (item.OnDemand || item.Recurring)
             return (null, false, null);
 
         try
