@@ -1004,6 +1004,8 @@ function Build-NuGetPackage {
     # zeros from each part (26.10.8.0241 becomes 26.10.8.241). Look for that name
     # so the nuget.exe path finds its own output before 10:00.
     $nupkgVersion = ($Version.Semantic -split '\.' | ForEach-Object { if ($_ -match '^\d+$') { [string][long]$_ } else { $_ } }) -join '.'
+    # It also drops a fourth part that is zero (26.12.10.0000 becomes 26.12.10).
+    $nupkgVersion = $nupkgVersion -replace '^(\d+\.\d+\.\d+)\.0$', '$1'
 
     # Method 1: Try using nuget.exe directly (simplest, most reliable)
     if (Test-Command "nuget") {
