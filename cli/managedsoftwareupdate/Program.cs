@@ -120,6 +120,20 @@ public class Program
             return 0;
         }
 
+        if (options.SetProvisioningMode)
+        {
+            ProvisioningMode.Enable(CimianPaths.ProvisioningFlagFile, DateTime.UtcNow);
+            Console.WriteLine("[SUCCESS] Provisioning mode enabled. install_window is not enforced until this device converges on its final manifest.");
+            return 0;
+        }
+
+        if (options.ClearProvisioningMode)
+        {
+            ProvisioningMode.Clear(CimianPaths.ProvisioningFlagFile);
+            Console.WriteLine("[SUCCESS] Provisioning mode disabled.");
+            return 0;
+        }
+
         if (options.CacheStatus)
         {
             return WithCacheAccess(ShowCacheStatus);
@@ -1156,6 +1170,12 @@ public class Options
 
     [Option("clear-bootstrap-mode", Required = false, HelpText = "Disable bootstrap mode")]
     public bool ClearBootstrapMode { get; set; }
+
+    [Option("set-provisioning-mode", Required = false, HelpText = "Ignore install_window until this device converges on its final manifest (expires after 7 days)")]
+    public bool SetProvisioningMode { get; set; }
+
+    [Option("clear-provisioning-mode", Required = false, HelpText = "Enforce install_window again")]
+    public bool ClearProvisioningMode { get; set; }
 
     [Option('b', "bootstrap", Required = false, HelpText = "Run in bootstrap mode (for service startup)")]
     public bool Bootstrap { get; set; }

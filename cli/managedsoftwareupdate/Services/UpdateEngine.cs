@@ -635,8 +635,12 @@ public class UpdateEngine : IDisposable
 
             // Filter out items outside their install_window (applies to installs, updates, and uninstalls)
             // Exception: force_install_after_date overrides install_window — if deadline has passed, install anyway
+            // Exception: a device that is provisioning ignores install_window until it converges
             var deferredItems = new List<CatalogItem>();
+            var windowDeferredInstalls = new List<CatalogItem>();
             var now = DateTime.Now;
+            var provisioning = ResolveProvisioningMode();
+            var clientIdentifierAtStart = _config.ClientIdentifier;
             foreach (var list in new[] { toInstall, toUpdate, toUninstall })
             {
                 for (int i = list.Count - 1; i >= 0; i--)
@@ -656,6 +660,17 @@ public class UpdateEngine : IDisposable
                             continue; // Keep in list, don't defer
                         }
 
+                        if (provisioning)
+                        {
+                            LogInfo($"Installing {item.Name} v{item.Version} outside install_window {item.InstallWindow}: device is provisioning");
+                            _sessionLogger?.LogStatusCheck(
+                                item.Name, item.Version, "pending",
+                                $"Provisioning overrides install window {item.InstallWindow}",
+                                Cimian.Core.Models.StatusReasonCode.ProvisioningOverridesWindow,
+                                Cimian.Core.Models.DetectionMethod.None, null, true);
+                            continue; // Keep in list, don't defer
+                        }
+
                         LogInfo($"Deferred: {item.Name} v{item.Version} (outside install window {item.InstallWindow})");
                         _sessionLogger?.Log("INFO", $"Deferred {item.Name} v{item.Version}: outside install window {item.InstallWindow}");
                         _sessionLogger?.LogStatusCheck(
@@ -667,6 +682,7 @@ public class UpdateEngine : IDisposable
                             $"Outside install window {item.InstallWindow}",
                             Cimian.Core.Models.StatusReasonCode.DeferredInstallWindow);
                         deferredItems.Add(item);
+                        if (!ReferenceEquals(list, toUninstall)) windowDeferredInstalls.Add(item);
                         list.RemoveAt(i);
                     }
                 }
@@ -900,6 +916,11 @@ public class UpdateEngine : IDisposable
 
             }
 
+            // Download what install_window held back, so the window is spent installing
+            // rather than downloading. Runs after this session's own installs so it never
+            // takes time from work that is due now.
+            await PrecacheWindowDeferredItemsAsync(windowDeferredInstalls, cancellationToken);
+
             // Consume satisfied self-serve removal requests so they are not re-queued and
             // shown as pending every run (clean_up_managed_uninstalls). Refused ones and
             // ones with nothing to remove are dropped too, so this runs with no uninstalls.
@@ -948,6 +969,12 @@ public class UpdateEngine : IDisposable
             if (_isBootstrap && installSuccess && uninstallSuccess)
             {
                 StatusService.DisableBootstrapMode();
+            }
+
+            // End provisioning mode once the device has converged on its final manifest.
+            if (provisioning)
+            {
+                ClearProvisioningModeIfConverged(clientIdentifierAtStart, installSuccess && uninstallSuccess);
             }
 
             // Print final status
@@ -2031,6 +2058,111 @@ public class UpdateEngine : IDisposable
     }
 
     /// <summary>
+    /// Whether this run is in provisioning mode. An expired flag is removed and logged.
+    /// </summary>
+    private bool ResolveProvisioningMode()
+    {
+        var path = Cimian.Core.CimianPaths.ProvisioningFlagFile;
+        if (Cimian.Core.Services.ProvisioningMode.IsActive(path, DateTime.UtcNow, out var setAt))
+        {
+            LogInfo($"Provisioning mode is on (set {setAt?.ToLocalTime():yyyy-MM-dd HH:mm}): install_window is not enforced this run");
+            _sessionLogger?.Log("INFO", "Provisioning mode: install_window not enforced");
+            return true;
+        }
+
+        if (setAt != null)
+        {
+            ConsoleLogger.Warn($"Provisioning flag set {setAt.Value.ToLocalTime():yyyy-MM-dd HH:mm} is older than {Cimian.Core.Services.ProvisioningMode.MaxAge.TotalDays:F0} days; removing it and enforcing install_window");
+            _sessionLogger?.Log("WARN", "Expired provisioning flag removed");
+            try { Cimian.Core.Services.ProvisioningMode.Clear(path); }
+            catch (Exception ex) { ConsoleLogger.Warn($"Could not remove expired provisioning flag: {ex.Message}"); }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Removes the provisioning flag when the run converged: nothing deferred, nothing
+    /// failed, and the ClientIdentifier on disk is still the one the run started with.
+    /// </summary>
+    private void ClearProvisioningModeIfConverged(string? clientIdentifierAtStart, bool allSucceeded)
+    {
+        string? clientIdentifierNow;
+        try
+        {
+            clientIdentifierNow = _configService.LoadConfig().ClientIdentifier;
+        }
+        catch (Exception ex)
+        {
+            ConsoleLogger.Warn($"Could not re-read configuration; keeping provisioning mode: {ex.Message}");
+            return;
+        }
+
+        if (!Cimian.Core.Services.ProvisioningMode.HasConverged(
+                clientIdentifierAtStart, clientIdentifierNow, _deferredByName.Count, allSucceeded))
+        {
+            LogInfo("Provisioning mode stays on: this run deferred or failed items, or the manifest changed");
+            return;
+        }
+
+        try
+        {
+            if (Cimian.Core.Services.ProvisioningMode.Clear(Cimian.Core.CimianPaths.ProvisioningFlagFile))
+            {
+                LogInfo("Provisioning complete: install_window is enforced from the next run");
+                _sessionLogger?.Log("INFO", "Provisioning mode cleared: device converged");
+            }
+        }
+        catch (Exception ex)
+        {
+            ConsoleLogger.Warn($"Could not clear provisioning flag: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Downloads the installers of items install_window deferred, so that when the window
+    /// opens the run only installs. The install path verifies the cached copy against the
+    /// catalog hash and reuses it.
+    /// </summary>
+    private async Task PrecacheWindowDeferredItemsAsync(
+        List<CatalogItem> deferred,
+        CancellationToken cancellationToken)
+    {
+        var items = deferred
+            .Where(i => !string.IsNullOrEmpty(i.Installer?.Location))
+            .ToList();
+        if (items.Count == 0) return;
+
+        LogInfo("----------------------------------------------------------------------");
+        LogInfo("PRECACHING INSTALL_WINDOW ITEMS");
+        LogInfo("----------------------------------------------------------------------");
+        LogInfo($"Precaching {items.Count} item(s) deferred by install_window...");
+        _sessionLogger?.Log("INFO", $"Precaching {items.Count} install_window items");
+        await PrecacheItemsAsync(items, cancellationToken);
+    }
+
+    private async Task PrecacheItemsAsync(List<CatalogItem> items, CancellationToken cancellationToken)
+    {
+        foreach (var item in items)
+        {
+            if (cancellationToken.IsCancellationRequested) break;
+
+            LogInfo($"    Precaching: {item.Name} v{item.Version}");
+            var path = await _downloadService.DownloadItemAsync(item, cancellationToken: cancellationToken);
+
+            if (!string.IsNullOrEmpty(path))
+            {
+                LogInfo($"    Precached: {item.Name} -> {path}");
+                _sessionLogger?.Log("INFO", $"Precached {item.Name} v{item.Version}");
+            }
+            else
+            {
+                ConsoleLogger.Warn($"Failed to precache {item.Name}");
+                _sessionLogger?.Log("WARN", $"Failed to precache {item.Name} v{item.Version}");
+            }
+        }
+    }
+
+    /// <summary>
     /// Downloads optional items marked with precache=true to local cache without installing.
     /// Munki parity: precache key causes the installer to be downloaded proactively
     /// so it's ready when the user requests the item from Managed Software Center.
@@ -2068,25 +2200,7 @@ public class UpdateEngine : IDisposable
         LogInfo("----------------------------------------------------------------------");
         LogInfo($"Precaching {precacheItems.Count} optional item(s)...");
         _sessionLogger?.Log("INFO", $"Precaching {precacheItems.Count} optional items");
-
-        foreach (var item in precacheItems)
-        {
-            if (cancellationToken.IsCancellationRequested) break;
-
-            LogInfo($"    Precaching: {item.Name} v{item.Version}");
-            var path = await _downloadService.DownloadItemAsync(item, cancellationToken: cancellationToken);
-
-            if (!string.IsNullOrEmpty(path))
-            {
-                LogInfo($"    Precached: {item.Name} -> {path}");
-                _sessionLogger?.Log("INFO", $"Precached {item.Name} v{item.Version}");
-            }
-            else
-            {
-                ConsoleLogger.Warn($"Failed to precache {item.Name}");
-                _sessionLogger?.Log("WARN", $"Failed to precache {item.Name} v{item.Version}");
-            }
-        }
+        await PrecacheItemsAsync(precacheItems, cancellationToken);
     }
 
     #region Dependency-Aware Installation (Go parity: pkg/process/process.go)
