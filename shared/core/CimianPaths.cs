@@ -78,6 +78,12 @@ public static class CimianPaths
     public static readonly string HeadlessFlagFile   = Path.Combine(ManagedInstallsRoot, ".cimian.headless");
     public static readonly string SelfUpdateFlagFile = Path.Combine(ManagedInstallsRoot, ".cimian.selfupdate");
 
+    /// <summary>
+    /// Present while a device is being provisioned. install_window is not enforced until
+    /// the device converges on its final manifest; see Services.ProvisioningMode.
+    /// </summary>
+    public static readonly string ProvisioningFlagFile = Path.Combine(ManagedInstallsRoot, ".cimian.provisioning");
+
     // Run requests from user-context tools go in TriggersDir, one file per request; see
     // Services.TriggerRequests. The root flag files above are for administrators and SYSTEM.
 

@@ -82,6 +82,7 @@ by definition: it is not on the machine.
 | Reason code | Cause | What to do |
 |---|---|---|
 | `deferred_install_window` | The current time is outside the item's `install_window` | Nothing. It installs inside the window, or sooner if `force_install_after_date` has passed |
+| `provisioning_overrides_window` | Outside the item's `install_window`, but the device is in provisioning mode, so it installs now | Nothing. The window is enforced again once the device converges |
 | `blocking_apps` | One of the item's `blocking_applications` is running | Nothing, unless it never clears. The item is skipped for the whole run and retried on the next one |
 | `deferred_user_active` | An automatic run found a user active, and the item is not marked `unattended_install`, or its `restart_action` would interrupt the session | Nothing. It installs on an unattended run, or mark the item unattended if it is safe to install under a user |
 | `pending_reboot` | A previous install of this item succeeded and is finalised by a restart, so the reinstall is held back until the machine restarts | Restart the machine. Also see the loop section below |

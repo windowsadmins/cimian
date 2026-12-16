@@ -202,6 +202,18 @@ it the feature does nothing. See [Uninstalling Software](Uninstalling-Software).
 `install_window` fails open: an unparseable `start` or `end` means no restriction at all,
 rather than a blocked item.
 
+An item `install_window` defers is downloaded in the same run, after that run's own
+installs, so the window is spent installing rather than downloading. No `precache` key is
+needed; the install verifies the cached file against the catalog hash and reuses it.
+
+`install_window` is not enforced while the device is provisioning. The provisioning
+workflow turns this on with `managedsoftwareupdate --set-provisioning-mode` (or by writing
+`C:\ProgramData\ManagedInstalls\.cimian.provisioning` as SYSTEM). The client clears it
+itself after a run that defers nothing, fails nothing and ends on the ClientIdentifier it
+started with, so a switch from a provisioning manifest to the final manifest keeps it for
+the run that installs the final manifest. A flag older than seven days is ignored and
+removed. `--clear-provisioning-mode` ends it by hand.
+
 ## Machine-written keys
 
 | Key | Type | What it does |
