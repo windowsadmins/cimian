@@ -119,7 +119,7 @@ that exists wins over `branding.yaml`. An empty value counts as unset, except
 | `SidebarHeader` | `sidebar_header` (a file name in the branding folders) |
 
 `HelpURL` and `CategoryIcons` are policy-backed too; see
-[CSP OMA-URI configuration](csp-oma-uri-configuration.md).
+[Configuring Clients With Intune](Configuring-Clients-With-Intune).
 
 A value that cannot be used, such as a colour that is not `#RRGGBB` or a logo
 that is not in the branding folders, falls back to `branding.yaml` and then the

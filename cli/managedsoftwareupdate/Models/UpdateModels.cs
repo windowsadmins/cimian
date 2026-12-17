@@ -395,6 +395,14 @@ public class ConditionalItem
 
     [YamlMember(Alias = "optional_installs")]
     public List<string> OptionalInstalls { get; set; } = new();
+
+    /// <summary>
+    /// Conditional items evaluated only when this item's condition matches, as Munki
+    /// allows. Without this property the key was dropped on load and nested items
+    /// never ran.
+    /// </summary>
+    [YamlMember(Alias = "conditional_items")]
+    public List<ConditionalItem> ConditionalItems { get; set; } = new();
 }
 
 /// <summary>
@@ -577,6 +585,17 @@ public class CatalogItem
 
     [YamlMember(Alias = "restart_action")]
     public string? RestartAction { get; set; }
+
+    /// <summary>
+    /// restart_action to apply when this item is removed rather than installed.
+    /// Falls back to <see cref="RestartAction"/> when unset (Munki's RestartActionForUninstall).
+    /// </summary>
+    [YamlMember(Alias = "restart_action_for_uninstall")]
+    public string? RestartActionForUninstall { get; set; }
+
+    /// <summary>The restart_action that applies to an install, or to a removal when <paramref name="removal"/> is true.</summary>
+    public string? EffectiveRestartAction(bool removal) =>
+        removal && !string.IsNullOrEmpty(RestartActionForUninstall) ? RestartActionForUninstall : RestartAction;
 
     /// <summary>Per-item override of the fleet InstallerTimeout, in seconds, for payloads that legitimately run long.</summary>
     [YamlMember(Alias = "installer_timeout")]
@@ -863,7 +882,7 @@ public class InstallerInfo
     /// </summary>
     [YamlMember(Alias = "flags")]
     public List<string> Flags { get; set; } = new();
-    /// <summary>Additional process exit codes to treat as a successful install, beyond 0 and 3010 (e.g. an installer that returns 2 for "installed, reboot recommended").</summary>
+    /// <summary>Additional process exit codes to treat as a successful install, beyond 0, 3010 and 1641 (e.g. an installer that returns 2 for "installed, reboot recommended").</summary>
     [YamlMember(Alias = "success_codes")]
     public List<int>? SuccessCodes { get; set; }
 

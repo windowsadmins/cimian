@@ -77,16 +77,23 @@ try {
     # Install or restart CimianWatcher service. Idempotent across all phases:
     #  - Service missing      -> install + start.
     #  - Service Stopped/etc. -> Start-Service.
-    #  - Service Running      -> no-op (do NOT call Start-Service; it throws
-    #    on an already-running service, which would otherwise drop us into
-    #    the reinstall branch and tear down a healthy service for nothing).
+    #  - Service Running      -> Restart-Service. A running watcher may have been
+    #    started mid-install (service recovery after preinstall stopped it) and
+    #    loaded a mix of old and new assemblies; restarting here, after every file
+    #    is in place, is the only way to be sure it runs the installed build.
     $cimiwatcherExe = Join-Path $InstallDir "cimiwatcher.exe"
     if (Test-Path $cimiwatcherExe) {
         try {
             $existingService = Get-Service -Name "CimianWatcher" -ErrorAction SilentlyContinue
             if ($existingService) {
                 if ($existingService.Status -eq "Running") {
-                    Write-Host "CimianWatcher service already running; no action needed"
+                    Write-Host "CimianWatcher service running; restarting so it loads the installed build..."
+                    try {
+                        Restart-Service -Name "CimianWatcher" -Force -ErrorAction Stop
+                        Start-Sleep -Seconds 2
+                    } catch {
+                        Write-Warning "Failed to restart CimianWatcher: $_"
+                    }
                 } else {
                     Write-Host "CimianWatcher service present (Status=$($existingService.Status)); starting..."
                     try {
@@ -94,7 +101,7 @@ try {
                         Start-Sleep -Seconds 2
                     } catch {
                         Write-Warning "Failed to start existing service, reinstalling: $_"
-                        try { & $cimiwatcherExe uninstall; Start-Sleep -Seconds 2 } catch { }
+                        try { & $cimiwatcherExe remove; Start-Sleep -Seconds 2 } catch { }
                         & $cimiwatcherExe install; Start-Sleep -Seconds 2
                         & $cimiwatcherExe start; Start-Sleep -Seconds 2
                     }

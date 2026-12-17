@@ -274,4 +274,33 @@ public class VersionServiceTests
     }
 
     #endregion
+
+    #region Munki 7 version-pair parity
+
+    // From Munki 7.4 versionutilsTests.swift: each first version is older.
+    [Theory]
+    [InlineData("1.0.0.0.1", "1.0.1")]
+    [InlineData("9", "10.2.1")]
+    [InlineData("10.2", "10.2.1")]
+    [InlineData("1.1-9", "1.1-10")]
+    [InlineData("8.0 (build 6300)", "8.0 (build 6301)")]
+    [InlineData("8.0 (build 6300)", "8.0.1 (build 6301)")]
+    [InlineData("1.0.0-beta1", "1.0.0-beta10")]
+    public void CompareVersions_MunkiPairs_FirstIsOlder(string older, string newer)
+    {
+        VersionService.CompareVersions(older, newer).Should().BeNegative();
+        VersionService.CompareVersions(newer, older).Should().BePositive();
+    }
+
+    // A suffix on only one side does not make the versions differ, so an installed
+    // "8.0" does not loop against a catalog "8.0 (build 6301)".
+    [Theory]
+    [InlineData("8.0", "8.0 (build 6301)")]
+    [InlineData("1.0", "1.0.0")]
+    public void CompareVersions_SuffixOnOneSide_IsEqual(string a, string b)
+    {
+        VersionService.CompareVersions(a, b).Should().Be(0);
+    }
+
+    #endregion
 }

@@ -7,16 +7,18 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.10.1" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.0">
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="coverlet.collector" Version="10.1.0">
+    <PackageReference Include="coverlet.collector" Version="10.1.1">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+    <!-- Test-only: authors fixture MSIs with summary information. The shipped tools read MSIs through Cimian.Core.Msi. -->
+    <PackageReference Include="WixToolset.Dtf.WindowsInstaller" Version="5.0.2" />
     <PackageReference Include="Moq" Version="4.21.0" />
     <PackageReference Include="FluentAssertions" Version="6.12.2" />
   </ItemGroup>
@@ -32,6 +34,7 @@
     <ProjectReference Include="..\cli\makepkginfo\Cimian.CLI.makepkginfo.csproj" />
     <ProjectReference Include="..\cli\cimitrigger\Cimian.CLI.cimitrigger.csproj" />
     <ProjectReference Include="..\cli\cimiimport\Cimian.CLI.cimiimport.csproj" />
+    <ProjectReference Include="..\cli\repoclean\Cimian.CLI.repoclean.csproj" />
     <ProjectReference Include="..\cli\managedsoftwareupdate\Cimian.CLI.managedsoftwareupdate.csproj" />
   </ItemGroup>
 

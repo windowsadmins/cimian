@@ -8,9 +8,9 @@ namespace Cimian.Core.Services;
 
 /// <summary>
 /// Reads repository files written as XML property lists with the same keys as the
-/// YAML form. A plist is converted to the YAML text the existing code reads (YamlUtils
-/// does this in its Deserialize methods when the text looks like a plist), so the typed
-/// models, the key order and the _metadata handling stay as they are.
+/// YAML form. A plist is converted to the YAML text the existing code reads
+/// (YamlUtils.AsYaml does this when RepoFormat is plist), so the typed models, the key
+/// order and the _metadata handling stay as they are.
 ///
 /// Supported elements are dict, array, string, integer, real, true, false and date. A
 /// data element and a binary plist (bplist00) are refused. The Apple DOCTYPE is

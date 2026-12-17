@@ -1,3 +1,4 @@
+using YamlDotNet.RepresentationModel;
 using YamlDotNet.Serialization;
 
 namespace Cimian.CLI.Makecatalogs.Models;
@@ -207,6 +208,9 @@ public class PkgsInfo
     [YamlMember(Alias = "version_script")]
     public string? VersionScript { get; set; }
 
+    [YamlMember(Alias = "restart_action_for_uninstall")]
+    public string? RestartActionForUninstall { get; set; }
+
     [YamlMember(Alias = "restart_action")]
     public string? RestartAction { get; set; }
 
@@ -257,6 +261,14 @@ public class PkgsInfo
     /// </summary>
     [YamlIgnore]
     public string FilePath { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The pkgsinfo as parsed, so makecatalogs can carry keys this model does not
+    /// declare into the catalog, as Munki's makecatalogs does. Without it, a key the
+    /// client reads but this model has not caught up with never reached a client (#153).
+    /// </summary>
+    [YamlIgnore]
+    public YamlMappingNode? Source { get; set; }
 }
 
 /// <summary>

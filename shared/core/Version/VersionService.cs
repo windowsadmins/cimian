@@ -356,6 +356,7 @@ public static class VersionService
             // Split into numeric parts
             var parts = cleanVersion.Split('.');
             var numericParts = new List<long>();
+            var suffixes = new List<string>();
             
             foreach (var part in parts)
             {
@@ -363,6 +364,7 @@ public static class VersionService
                 if (long.TryParse(part, out var num))
                 {
                     numericParts.Add(num);
+                    suffixes.Add(string.Empty);
                 }
                 else
                 {
@@ -377,6 +379,9 @@ public static class VersionService
                     {
                         numericParts.Add(0);
                     }
+                    // Keep the text after the leading digits, e.g. " (build 6300)",
+                    // so two versions that differ only there are not equal.
+                    suffixes.Add(part[digits.Length..].Trim());
                 }
             }
             
@@ -386,7 +391,7 @@ public static class VersionService
                 numericParts.Add(0);
             }
             
-            return new ParsedVersion(numericParts.ToArray(), preRelease);
+            return new ParsedVersion(numericParts.ToArray(), preRelease, suffixes.ToArray());
         }
         catch
         {
@@ -401,11 +406,13 @@ public static class VersionService
     {
         public long[] Parts { get; }
         public string? PreRelease { get; }
+        public string[] Suffixes { get; }
         
-        public ParsedVersion(long[] parts, string? preRelease)
+        public ParsedVersion(long[] parts, string? preRelease, string[]? suffixes = null)
         {
             Parts = parts;
             PreRelease = preRelease;
+            Suffixes = suffixes ?? Array.Empty<string>();
         }
         
         public int CompareTo(ParsedVersion? other)
@@ -421,6 +428,18 @@ public static class VersionService
                 
                 if (thisPart < otherPart) return -1;
                 if (thisPart > otherPart) return 1;
+            }
+
+            // Numerically equal: text after a part's digits breaks the tie, as Munki's
+            // numeric string compare does ("8.0 (build 6300)" < "8.0 (build 6301)").
+            // Only when both sides have text at that part, so an installed "8.0"
+            // still matches a catalog "8.0 (build 6301)" instead of looping.
+            var suffixCount = Math.Min(Suffixes.Length, other.Suffixes.Length);
+            for (int i = 0; i < suffixCount; i++)
+            {
+                if (Suffixes[i].Length == 0 || other.Suffixes[i].Length == 0) continue;
+                var bySuffix = NaturalCompare(Suffixes[i], other.Suffixes[i]);
+                if (bySuffix != 0) return Math.Sign(bySuffix);
             }
             
             // If numeric parts are equal, compare pre-release
@@ -470,8 +489,39 @@ public static class VersionService
                 return aNum.CompareTo(bNum);
             }
             
-            // Fallback to string comparison
-            return string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+            // Fallback: numeric-aware comparison, so "1.1-9" < "1.1-10" as in Munki
+            return NaturalCompare(a, b);
+        }
+
+        /// <summary>
+        /// Compares runs of digits by value and other text case-insensitively,
+        /// like Foundation's numeric string comparison that Munki uses.
+        /// </summary>
+        internal static int NaturalCompare(string a, string b)
+        {
+            int i = 0, j = 0;
+            while (i < a.Length && j < b.Length)
+            {
+                if (char.IsDigit(a[i]) && char.IsDigit(b[j]))
+                {
+                    int si = i, sj = j;
+                    while (i < a.Length && char.IsDigit(a[i])) i++;
+                    while (j < b.Length && char.IsDigit(b[j])) j++;
+                    var da = a[si..i].TrimStart('0');
+                    var db = b[sj..j].TrimStart('0');
+                    if (da.Length != db.Length) return da.Length.CompareTo(db.Length);
+                    var byDigits = string.CompareOrdinal(da, db);
+                    if (byDigits != 0) return byDigits;
+                }
+                else
+                {
+                    var byChar = char.ToUpperInvariant(a[i]).CompareTo(char.ToUpperInvariant(b[j]));
+                    if (byChar != 0) return byChar;
+                    i++;
+                    j++;
+                }
+            }
+            return (a.Length - i).CompareTo(b.Length - j);
         }
     }
 }
