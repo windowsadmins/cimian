@@ -27,7 +27,8 @@ If the file does not exist, the client runs with built-in defaults and says
 nothing. If the file exists but cannot be parsed, the client prints
 `Failed to load configuration from <path>` and then runs with built-in
 defaults — a broken file does not stop the run, so a typo can silently send a
-client to the wrong repository.
+client to the wrong repository. The exception is a `RepoFormat` other than `yaml` or
+`plist`, which stops the run with an error.
 
 ## Format
 
@@ -52,6 +53,7 @@ Defaults below are the values that apply when the key is absent from the file.
 | Key | Type | Default | Effect |
 |---|---|---|---|
 | `SoftwareRepoURL` | string | none | Base URL of the served Cimian repository. Manifests are fetched from `<repo>/manifests/<name>.yaml`, catalogs from `<repo>/catalogs/<name>.yaml`, icons from `<repo>/icons/`, and packages from `<repo>/pkgs/<location>`. Required; must be `http` or `https`. |
+| `RepoFormat` | string | `yaml` | Format of the repository's catalogs and manifests: `yaml` or `plist`. With `plist` the client requests `<repo>/catalogs/<name>` and `<repo>/manifests/<name>` with no extension, as Munki lays them out, and reads XML plists that use Cimian's keys. A file in the other format is refused. Any other value stops the run. |
 | `ClientIdentifier` | string | none | Name of the primary manifest this device requests. When it is unset, resolution moves on to the machine's hostname. See [Client Identifier Resolution](Client-Identifier-Resolution) for the full fallback chain. |
 | `Catalogs` | list of string | `["Production"]` | Catalogs to consult. An empty or absent list means `Production`. Precedence between catalogs is highest-version-wins, not list order. |
 | `ManifestsPath` | string | `%ProgramData%\ManagedInstalls\manifests` | Local directory for downloaded manifests. An explicitly blank value resets to the default. |

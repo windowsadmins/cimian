@@ -12,7 +12,7 @@ This is the deployment approach proposed in [issue #67](https://github.com/windo
 | Authenticating reverse proxy | A gateway authenticates the client, authorizes the requested path and streams the origin response. | Private repositories that need one stable hostname or must keep identifying headers at the gateway. |
 | Gateway with a short-lived signed redirect | A gateway authorizes a request and returns a temporary HTTPS redirect to one signed object URL. | Large payloads that should download directly from object storage. |
 
-Keep the repository's existing relative paths, including YAML catalog and manifest names and each payload's configured location. A cloud endpoint does not select a different repository format. Plist support is a separate proposal.
+Keep the repository's existing relative paths, including YAML catalog and manifest names and each payload's configured location. A cloud endpoint does not select a different repository format. The client's `RepoFormat` setting does: `yaml` is the default, and `plist` reads extensionless XML plist catalogs and manifests.
 
 ## Configure the client for the gateway
 

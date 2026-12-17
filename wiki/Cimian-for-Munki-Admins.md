@@ -40,6 +40,11 @@ The tree is the one you know: `pkgsinfo/`, `pkgs/`, `catalogs/`, `manifests/`, `
 Metadata files are YAML rather than plists, and `makecatalogs` scans `.yaml` and `.yml` files, skipping any
 name that starts with a dot.
 
+A client can also read a repository served as XML plists in Munki's layout: set
+`RepoFormat: plist` in its Config.yaml. The keys are still Cimian's, YAML stays the default,
+the client's own cache stays YAML, and no Cimian tool writes plists. See
+[Client Configuration](Client-Configuration).
+
 Serving is the same idea and simpler: plain HTTP or HTTPS GETs at fixed paths, no server
 component. Cimian supports HTTP Basic, a bearer token, and mutual TLS, and
 `AdditionalHttpHeaders` adds fixed headers to every request, much like Munki's setting of the
