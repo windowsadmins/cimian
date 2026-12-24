@@ -140,9 +140,7 @@ dropped on rewrite too, so `description: ""` does not survive.
 
 This bites hardest on packages that were imported and then hand-edited: re-importing over them,
 or running them through a tool with a narrower model, can silently strip the hand-added keys.
-`manifestutil` has the same problem on the manifest side — its model knows nothing of
-`conditional_items`, `featured_items`, `default_installs`, `managed_profiles` or
-`managed_apps`, so round-tripping a manifest through it drops them.
+`manifestutil` does not have this problem: it keeps the keys it does not know.
 
 Losing an `installs` array is the worst case: with no install-verification entries, the item's
 installed state falls back to a recorded version, and the package can report itself installed

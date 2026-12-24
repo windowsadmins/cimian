@@ -109,8 +109,8 @@ managedsoftwareupdate --checkonly
 - Featuring works only for items offered as `optional_installs` on that device.
 - A pkgsinfo-level `featured` key does not exist and is ignored.
 - The list has no ordering guarantee that is worth relying on and no per-item weighting.
-- `manifestutil` does not know the `featured_items` key: round-tripping a manifest through it
-  drops the list.
+- `manifestutil` cannot edit the `featured_items` list. It keeps the list when it saves the
+  manifest.
 - Featuring has no effect anywhere except the Software page — not on Categories, My Items,
   Updates, or notifications.
 

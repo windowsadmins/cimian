@@ -232,9 +232,8 @@ request for it is ignored from that point on and the software is reinstalled.
   `optional_installs` is available to every user of every device that manifest reaches.
 - An install request is never cleared automatically, so a user who installs an item once
   keeps receiving its updates until they cancel the request in **My Items**.
-- `manifestutil` understands `optional_installs`, but round-tripping a manifest through it
-  drops `featured_items`, `default_installs`, `conditional_items`, `managed_profiles` and
-  `managed_apps`.
+- `manifestutil` can edit `optional_installs`, but not `featured_items` or
+  `default_installs`. It keeps both when it saves a manifest.
 
 ## See also
 
