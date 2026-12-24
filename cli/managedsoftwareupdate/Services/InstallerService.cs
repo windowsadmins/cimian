@@ -671,6 +671,14 @@ public class InstallerService
                 postinstallWarning = postResult.WarningMessage;
                 ConsoleLogger.Warn($"Postinstall WARNING for {item.Name}: {postinstallWarning}");
             }
+            else if (!postResult.Success && installerType.ToLowerInvariant() is "nopkg" or "script")
+            {
+                // Nothing else was installed: the scripts are the install, so a failed
+                // one must not be recorded as installed.
+                var errorMsg = $"Postinstall script failed: {postResult.Output}";
+                _sessionLogger?.LogInstall(item.Name, item.Version, "install", "failed", errorMsg);
+                return (false, errorMsg, null);
+            }
             else if (!postResult.Success)
             {
                 ConsoleLogger.Warn($"Postinstall script failed: {postResult.Output}");

@@ -15,7 +15,7 @@ that single fact causes more install loops than anything else in Cimian.
 | `check.script` | During status checking, after `installs[]`, `check.registry` and `check.file` | **0 = already installed**; non-zero = install needed |
 | `preinstall_script` | Immediately before the installer runs | Non-zero **fails the install** |
 | `install_script` | *Is* the install, for `installer.type: nopkg` and `script` | Non-zero fails the install |
-| `postinstall_script` | After a successful install, before the receipt is written | Non-zero logs a warning only |
+| `postinstall_script` | After a successful install, before the receipt is written | Non-zero logs a warning only; for `nopkg` and `script` items it fails the install |
 | `preuninstall_script` | Immediately before removal | Non-zero **aborts the removal** |
 | `uninstall_script` | *Is* the removal, when no `uninstaller:` block is declared | Non-zero fails the removal |
 | `postuninstall_script` | After a **successful** removal | Non-zero logs a warning only |

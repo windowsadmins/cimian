@@ -150,6 +150,66 @@ public class InstallerServiceTests
         Assert.Contains("Preinstall script failed", output);
     }
 
+    [Theory]
+    [InlineData("nopkg")]
+    [InlineData("NoPkg")]
+    [InlineData("script")]
+    [InlineData("")]
+    public async Task InstallAsync_ScriptOnlyPostinstallFails_ReturnsFailure(string type)
+    {
+        var item = new CatalogItem
+        {
+            Name = "FailingScriptItem",
+            Version = "1.0.0",
+            Installer = new InstallerInfo { Type = type },
+            PostinstallScript = "Write-Output 'prerequisite missing'; exit 1"
+        };
+
+        var (success, output, warning) = await _service.InstallAsync(item, null!);
+
+        Assert.False(success);
+        Assert.Contains("Postinstall script failed", output);
+        Assert.Contains("prerequisite missing", output);
+        Assert.Null(warning);
+    }
+
+    [Theory]
+    [InlineData("exit 0", null)]
+    [InlineData("Write-Output 'CIMIAN-WARNING: needs-followup'; exit 1", "needs-followup")]
+    public async Task InstallAsync_ScriptOnlyPostinstallSucceedsOrWarns_ReturnsSuccess(string script, string? expected)
+    {
+        var item = new CatalogItem
+        {
+            Name = "ScriptItem",
+            Version = "1.0.0",
+            Installer = new InstallerInfo { Type = "nopkg" },
+            PostinstallScript = script
+        };
+
+        var (success, _, warning) = await _service.InstallAsync(item, null!);
+
+        Assert.True(success);
+        Assert.Equal(expected, warning);
+    }
+
+    [Fact]
+    public async Task InstallAsync_PostinstallFailsAfterRealInstaller_StillSucceeds()
+    {
+        var installer = Path.Combine(_testDir, "installer.ps1");
+        File.WriteAllText(installer, "exit 0");
+        var item = new CatalogItem
+        {
+            Name = "RealInstaller",
+            Version = "1.0.0",
+            Installer = new InstallerInfo { Type = "powershell" },
+            PostinstallScript = "exit 1"
+        };
+
+        var (success, _, _) = await _service.InstallAsync(item, installer);
+
+        Assert.True(success);
+    }
+
     #endregion
 
     #region Uninstall Method Tests
