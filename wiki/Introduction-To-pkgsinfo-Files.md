@@ -217,6 +217,45 @@ and the client clears that package's install-loop suppression the moment the fin
 changes. A description-only edit is enough to release a suppression fleet-wide. See
 [Install Loop Prevention](Install-Loop-Prevention).
 
+## Variables
+
+When the same value appears several times in a pkgsinfo, write it once under `variables` and
+refer to it as `${{ name }}`. It works in every value of that file, scripts included. A
+printer is the usual case:
+
+```yaml
+variables:
+  printer_name: Front Office
+  printer_ip: 10.0.0.10
+  driver_name: Generic PCL6
+
+name: Printer-FrontOffice
+display_name: ${{ printer_name }}
+version: "1.0"
+catalogs:
+  - Testing
+postinstall_script: |
+  Add-PrinterPort -Name "IP_${{ printer_ip }}" -PrinterHostAddress "${{ printer_ip }}"
+  Add-Printer -Name "${{ printer_name }}" -DriverName "${{ driver_name }}" -PortName "IP_${{ printer_ip }}"
+postuninstall_script: |
+  Remove-Printer -Name "${{ printer_name }}"
+```
+
+`makecatalogs` replaces the variables, so the catalogs hold the final values and clients need
+no update. Every computer gets the same values.
+
+- A variable is a single value, and cannot use another variable.
+- A reference to a variable the file does not define is an error, like a file that does not
+  parse. The package stays out of the catalogs and `makecatalogs` exits non-zero.
+- The text goes into a script exactly as written. A value with a `"` or a `$` in it has the
+  same effect as typing it there.
+- A file with no `variables` key is left alone, so a script can still contain `${{ }}` for
+  another purpose.
+- Variables belong to one file; there is no way to share them between pkgsinfo files.
+- Use the same version of all the repository tools. An older `makecatalogs` publishes
+  `${{ name }}` unreplaced, and an older `repoclean` does not recognise a payload whose
+  `installer.location` uses a variable.
+
 ## Publishing a change
 
 Editing a pkgsinfo changes nothing on its own. Catalogs are generated artefacts, and the

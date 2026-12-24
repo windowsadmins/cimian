@@ -98,6 +98,28 @@ public class RepocleanRunTests : IDisposable
         relativePaths.ToDictionary(p => p, p => File.ReadAllBytes(RepoFile(p)));
 
     [Fact]
+    public async Task RemoveAuto_KeepsAPayloadWhoseLocationUsesAVariable()
+    {
+        WritePayload("drivers/Generic-6.msi");
+        WritePayload("drivers/Stray.msi");
+        Write("pkgsinfo/drivers/Driver.yaml", """
+            variables:
+              driver: Generic
+            name: Driver
+            version: "6.0"
+            catalogs: [Testing]
+            installer:
+              type: msi
+              location: drivers/${{ driver }}-6.msi
+            """);
+
+        Assert.Equal(0, await RunRepoclean("--repo-url", _repo, "--remove", "--auto"));
+
+        Assert.True(File.Exists(RepoFile("pkgs/drivers/Generic-6.msi")));
+        Assert.False(File.Exists(RepoFile("pkgs/drivers/Stray.msi")));
+    }
+
+    [Fact]
     public async Task RemoveAuto_KeepsEveryPayloadAKeptItemReferences_ByteForByte()
     {
         SeedRepository();

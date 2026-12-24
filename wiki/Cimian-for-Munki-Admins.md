@@ -315,6 +315,7 @@ component, large touches the whole run.
 | Manifest fallback only on a 404: a server error stops the run instead of moving the device to `site_default` | `ManifestService.cs` | With no `ClientIdentifier` set, any error moves on to the next name | Small |
 | Headers over HTTPS only: `AdditionalHttpHeadersHttpsOnly` keeps the repository password out of plain HTTP requests | `HttpsOnlyHeadersHandler.cs` | Sends `AdditionalHttpHeaders` to any URL | Small |
 | Duplicate check: warns about two items in one catalog that a client cannot tell apart | `cli/makecatalogs/Services/CatalogBuilder.cs` | `makecatalogs` does not check | Small |
+| [Variables](Introduction-To-pkgsinfo-Files#variables): a value used several times in a pkgsinfo is written once, and `makecatalogs` fills it in | `shared/core/Services/PkgsInfoVariables.cs` | No such key. AutoPkg recipes can fill in values before the import | Small |
 
 ## Porting a repo: the short version
 

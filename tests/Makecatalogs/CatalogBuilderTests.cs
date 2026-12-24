@@ -59,6 +59,70 @@ public class CatalogBuilderTests : IDisposable
     }
 
     [Fact]
+    public void Run_ReplacesVariablesEverywhereInAPkgsinfo()
+    {
+        CreatePkgInfo("printer.yaml", """
+            variables:
+              printer_name: Front Office
+              printer_ip: 10.0.0.10
+              release: "1.10"
+              timeout: 600
+            name: Printer-FrontOffice
+            version: ${{ release }}
+            display_name: ${{ printer_name }}
+            installer_timeout: ${{timeout}}
+            catalogs: [Testing]
+            postinstall_script: |
+              $port = "IP_${{ printer_ip }}"
+
+              Add-Printer -Name "${{ printer_name }}" -PortName "${port}" -Comment "$($env:COMPUTERNAME)"
+            site_key: ${{ release }}
+            """);
+
+        Assert.Equal(0, _builder.Run(_tempDir, silent: true));
+
+        var catalog = File.ReadAllText(Path.Combine(_tempDir, "catalogs", "Testing.yaml"));
+        var item = Assert.Single(Cimian.Core.Services.YamlUtils.Deserializer.Deserialize<CatalogFile>(catalog).Items);
+        Assert.Equal("1.10", item.Version);
+        Assert.Equal("Front Office", item.DisplayName);
+        Assert.Equal(600, item.InstallerTimeout);
+        Assert.Equal(
+            "$port = \"IP_10.0.0.10\"\n\nAdd-Printer -Name \"Front Office\" -PortName \"${port}\" -Comment \"$($env:COMPUTERNAME)\"",
+            item.PostinstallScript!.Replace("\r\n", "\n").TrimEnd('\n'));
+        Assert.Contains("site_key: \"1.10\"", catalog);
+        Assert.DoesNotContain("variables:", catalog);
+        Assert.DoesNotContain("${{", catalog);
+        Assert.Empty(_warnings);
+    }
+
+    [Theory]
+    [InlineData("variables:\n  ip: 10.0.0.10\ndisplay_name: ${{ pi }}\n", "${{ pi }} is not defined")]
+    [InlineData("variables: ip\n", "name: value")]
+    [InlineData("variables:\n  ips: [10.0.0.10]\n", "ips must be a single value")]
+    [InlineData("variables:\n  a: 1\n  b: ${{ a }}\n", "b cannot use another variable")]
+    public void Run_FailsWhenVariablesAreWrong(string yaml, string reason)
+    {
+        CreatePkgInfo("bad.yaml", "name: Bad\nversion: 1.0\ncatalogs: [Testing]\n" + yaml);
+
+        Assert.Equal(1, _builder.Run(_tempDir, silent: true));
+
+        var error = Assert.Single(_builder.ParseErrors);
+        Assert.Contains("bad.yaml", error);
+        Assert.Contains(reason, error);
+    }
+
+    [Fact]
+    public void Run_LeavesReferencesAloneInAPkgsinfoWithoutVariables()
+    {
+        CreatePkgInfo("workflow.yaml",
+            "name: Workflow\nversion: 1.0\ncatalogs: [Testing]\npostinstall_script: |\n  'token: ${{ secrets.TOKEN }}'\n");
+
+        Assert.Equal(0, _builder.Run(_tempDir, silent: true));
+
+        Assert.Contains("${{ secrets.TOKEN }}", File.ReadAllText(Path.Combine(_tempDir, "catalogs", "Testing.yaml")));
+    }
+
+    [Fact]
     public void Run_WarnsThatClientsIgnoreSupersedes()
     {
         CreatePkgInfo("new.yaml", "name: New\nversion: 1.0\nsupersedes: [Old]\ncatalogs: [Testing]\n");

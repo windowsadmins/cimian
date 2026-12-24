@@ -55,11 +55,13 @@ public class CatalogBuilder
             try
             {
                 var yaml = File.ReadAllText(file);
-                var pkgInfo = YamlUtils.Deserializer.Deserialize<PkgsInfo>(yaml);
+                // First, because the deserializer hides the message of an undefined variable.
+                var source = ParseSource(yaml);
+                var pkgInfo = YamlUtils.Deserializer.Deserialize<PkgsInfo>(PkgsInfoVariables.CreateParser(yaml));
                 if (pkgInfo != null)
                 {
                     pkgInfo.FilePath = file;
-                    pkgInfo.Source = ParseSource(yaml);
+                    pkgInfo.Source = source;
                     results.Add(pkgInfo);
                 }
             }
@@ -76,7 +78,7 @@ public class CatalogBuilder
     private static YamlMappingNode? ParseSource(string yaml)
     {
         var stream = new YamlStream();
-        stream.Load(new StringReader(yaml));
+        stream.Load(PkgsInfoVariables.CreateParser(yaml));
         return stream.Documents.Count > 0 ? stream.Documents[0].RootNode as YamlMappingNode : null;
     }
 
@@ -87,7 +89,7 @@ public class CatalogBuilder
     /// style. Munki's makecatalogs copies a pkgsinfo into the catalog whole; this does the
     /// same while keeping the model's validation and canonical form for the keys it knows.
     /// Like Munki, admin <c>notes</c> and top-level keys starting with an underscore
-    /// (<c>_metadata</c>) stay out. Returns null when there is nothing to add, so an item
+    /// (<c>_metadata</c>) stay out, and so do <c>variables</c>, already replaced here. Returns null when there is nothing to add, so an item
     /// with only known keys serializes exactly as before.
     /// </summary>
     private static string? SerializeWithSourceKeys(PkgsInfo pkg)
@@ -115,7 +117,7 @@ public class CatalogBuilder
         {
             if (keyNode is not YamlScalarNode { Value: { } key })
                 continue;
-            if (topLevel && (key == "notes" || key.StartsWith('_')))
+            if (topLevel && (key is "notes" or PkgsInfoVariables.Key || key.StartsWith('_')))
                 continue;
 
             if (!known.TryGetValue(key, out var property))

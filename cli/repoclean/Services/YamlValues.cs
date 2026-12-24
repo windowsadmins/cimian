@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json.Linq;
+using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
 namespace Cimian.CLI.Repoclean.Services;
@@ -16,10 +17,13 @@ namespace Cimian.CLI.Repoclean.Services;
 /// </summary>
 public static class YamlValues
 {
-    public static Dictionary<string, object> ParseYamlMapping(string data)
+    public static Dictionary<string, object> ParseYamlMapping(string data) =>
+        ParseYamlMapping(new Parser(new StringReader(data)));
+
+    public static Dictionary<string, object> ParseYamlMapping(IParser parser)
     {
         var stream = new YamlStream();
-        stream.Load(new StringReader(data));
+        stream.Load(parser);
 
         if (stream.Documents.Count == 0 || stream.Documents[0].RootNode is not YamlMappingNode root)
         {
