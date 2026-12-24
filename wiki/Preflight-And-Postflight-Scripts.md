@@ -132,9 +132,7 @@ A non-zero exit is handled according to `PreflightFailureAction` in `Config.yaml
 A non-zero exit **logs a warning and nothing else.** It does not fail the session, does not
 change the process exit code, and does not stop the session being recorded as completed.
 
-`PostflightFailureAction` is a recognised key in `Config.yaml` and is printed by
-`managedsoftwareupdate --show-config`, but **the engine never reads it.** Setting it to
-`abort` has no effect whatsoever. Treat postflight as best-effort.
+No setting changes this. Treat postflight as best-effort.
 
 ## Output
 
@@ -247,7 +245,7 @@ the script.
 - Fixed timeouts of 10 minutes (preflight) and 15 minutes (postflight); not configurable.
 - Successful output is not persisted to the session log.
 - Postflight is skipped in check-only mode, after a crash, and after a preflight abort.
-- `PostflightFailureAction` is accepted and ignored.
+- A postflight failure is only a warning, and no setting changes that.
 - Only one script per hook, and the install-directory copy shadows the `sbin` copy.
 - Both run as `SYSTEM` on the scheduled path, with no access to a user's session.
 

@@ -327,8 +327,6 @@ nothing in the client acts on them.
 |---|---|
 | `CheckOnly` | Check-only mode comes only from the `--checkonly` flag. Setting this in the file does not make runs check-only. |
 | `LocalOnlyManifest` | Only the `--local-only-manifest` flag selects a local manifest. The file value is displayed and otherwise ignored. |
-| `PostflightFailureAction` | A postflight script's non-zero exit always produces a warning and never changes the session result, whatever this is set to. |
-| `UseCache` | Reported by `--cache-status`. The cache is used regardless. |
 | `PreferSbinInstaller` | Not consulted anywhere. The sbin installer is always tried first for a `.nupkg`; `ForceChocolatey` is the only switch. |
 | `LogLevel`, `Verbose`, `Debug` | Written by the `-v` flags and reported, but not read to gate any output. |
 

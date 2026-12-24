@@ -110,11 +110,11 @@ public class SettingsPrecedenceTests : IDisposable
     [InlineData("no", false)]
     public void Booleans_ReadFromDwordOrString(object raw, bool expected)
     {
-        File.WriteAllText(_configPath, $"UseCache: {(!expected).ToString().ToLowerInvariant()}\n");
+        File.WriteAllText(_configPath, $"LoopGuardEnabled: {(!expected).ToString().ToLowerInvariant()}\n");
 
-        var config = Service(policy: Values(("UseCache", raw))).LoadConfig(_configPath);
+        var config = Service(policy: Values(("LoopGuardEnabled", raw))).LoadConfig(_configPath);
 
-        Assert.Equal(expected, config.UseCache);
+        Assert.Equal(expected, config.LoopGuardEnabled);
     }
 
     [Theory]
@@ -170,17 +170,17 @@ public class SettingsPrecedenceTests : IDisposable
     [Theory]
     [InlineData("InstallerTimeout", 30)]
     [InlineData("CacheRetentionDays", -1)]
-    [InlineData("UseCache", "maybe")]
+    [InlineData("LoopGuardEnabled", "maybe")]
     [InlineData("InstallerTimeout", "soon")]
     public void InvalidPolicyValue_LeavesLowerLayer(string name, object raw)
     {
-        File.WriteAllText(_configPath, "InstallerTimeout: 1200\nCacheRetentionDays: 10\nUseCache: false\n");
+        File.WriteAllText(_configPath, "InstallerTimeout: 1200\nCacheRetentionDays: 10\nLoopGuardEnabled: false\n");
 
         var config = Service(policy: Values((name, raw))).LoadConfig(_configPath);
 
         Assert.Equal(1200, config.InstallerTimeout);
         Assert.Equal(10, config.CacheRetentionDays);
-        Assert.False(config.UseCache);
+        Assert.False(config.LoopGuardEnabled);
     }
 
     [Fact]
