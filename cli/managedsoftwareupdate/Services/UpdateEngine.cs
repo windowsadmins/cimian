@@ -308,7 +308,6 @@ public class UpdateEngine : IDisposable
                       _installOnly ? "installonly" : "manual";
         
         _sessionLogger = new SessionLogger();
-        _loopGuard.SetCurrentSession(_sessionLogger.SessionDir);
         var sessionId = _sessionLogger.StartSession(runType, new Dictionary<string, object>
         {
             ["verbosity"] = verbosity,
@@ -323,6 +322,7 @@ public class UpdateEngine : IDisposable
             ["local_manifest"] = localManifest ?? "",
             ["client_identifier"] = _config.ClientIdentifier
         });
+        _loopGuard.SetCurrentSession(_sessionLogger.SessionDir);
         
         // Bridge ConsoleLogger → SessionLogger so all output goes to log files
         ConsoleLogger.SetSessionLogger(_sessionLogger);

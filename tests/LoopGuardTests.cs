@@ -38,6 +38,25 @@ public class LoopGuardTests : IDisposable
         return new LoopGuard(_statePath, _logsDir, isBootstrap, _cacheDir, disabled);
     }
 
+    [Fact]
+    public void LiveFailures_AreNotCountedAgainOnReplay()
+    {
+        var now = DateTime.UtcNow;
+        foreach (var session in new[] { "1001", "1002", "1003" })
+        {
+            var guard = CreateGuard();
+            guard.ShouldSuppress("Probe", "1.0").Suppress.Should().BeFalse();
+            guard.SetCurrentSession(Path.Combine(_logsDir, now.ToString("yyyy-MM-dd"), session));
+            CreateEventsFile(session, "Probe", "1.0", "started", now);
+            CreateEventsFile(session, "Probe", "1.0", "failed", now);
+            guard.RecordAttempt("Probe", "1.0", false);
+        }
+
+        var replay = CreateGuard();
+        replay.GetPackageState("Probe")!.AttemptCount.Should().Be(3);
+        replay.ShouldSuppress("Probe", "1.0").Suppress.Should().BeTrue();
+    }
+
     #region Stale suppression
 
     [Fact]
