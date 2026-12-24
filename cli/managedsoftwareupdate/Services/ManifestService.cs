@@ -691,7 +691,7 @@ public class ManifestService : IDisposable
     /// Evaluates a condition using the PredicateEngine for proper NSPredicate-style parsing
     /// Supports complex expressions with OR/AND/NOT operators, parentheses, and nested conditions
     /// </summary>
-    private bool EvaluateCondition(string condition)
+    internal bool EvaluateCondition(string condition)
     {
         if (string.IsNullOrWhiteSpace(condition))
         {

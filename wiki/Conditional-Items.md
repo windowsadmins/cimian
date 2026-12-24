@@ -352,6 +352,30 @@ evaluates to false rather than erroring, a condition that never matches and a co
 that cannot parse look the same from the outside — testing one comparison at a time is
 what tells them apart.
 
+## Conditions on a package
+
+`installable_condition` in a pkgsinfo is a condition the computer has to meet for that package
+to be installed. It uses the same syntax and facts as a manifest condition, and it applies
+whichever manifest asks for the package.
+
+```yaml
+name: ExampleDriver
+version: "2.0"
+installable_condition: ANY gpu_vendors == "NVIDIA"
+```
+
+- With several versions of a package in the catalogs, the client uses the highest one whose
+  condition the computer meets. A new version can be limited to some computers this way, while
+  the others stay on the previous one.
+- When the computer meets none of them, the package is not installed, updated, downloaded or
+  offered in Managed Software Center. The log says which condition was not met.
+- If the package is already installed, it stays listed and can still be removed.
+- A package that requires it is installed without it.
+- A condition that cannot be read counts as not met, and the client prints a warning.
+
+Clients released before this key existed ignore it and install the package. If some of your
+computers still run one, set `minimum_cimian_version` too, which those clients already obey.
+
 ## See also
 
 - [Conditional-Facts-Reference](Conditional-Facts-Reference)

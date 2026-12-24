@@ -177,6 +177,22 @@ public class UpdateEngine : IDisposable
         return LoopGuard.ComputeFingerprint(sb.ToString());
     }
 
+    /// <summary>
+    /// Whether this computer meets the item's installable_condition, evaluated when the
+    /// catalogs were loaded.
+    /// </summary>
+    internal static bool MeetsInstallableCondition(CatalogItem item, out string reason, out string reasonCode)
+    {
+        reason = string.Empty;
+        reasonCode = string.Empty;
+        if (item.InstallableConditionMet)
+            return true;
+
+        reason = $"this computer does not meet installable_condition: {item.InstallableCondition}";
+        reasonCode = StatusReasonCode.InstallableConditionNotMet;
+        return false;
+    }
+
     internal static bool IsEligibleForOsVersion(CatalogItem item, out string reason, out string reasonCode)
     {
         reason = string.Empty;
@@ -459,7 +475,7 @@ public class UpdateEngine : IDisposable
             LogInfo("----------------------------------------------------------------------");
             ReportDetail("Loading catalogs...");
             LogInfo("Loading catalogs...");
-            var catalogMap = await _catalogService.LoadCatalogsAsync();
+            var catalogMap = await _catalogService.LoadCatalogsAsync(_manifestService.EvaluateCondition);
             _catalogMap = catalogMap;
             LogInfo($"Loaded {catalogMap.Count} catalog items");
 
@@ -1267,6 +1283,21 @@ public class UpdateEngine : IDisposable
                         break;
                     }
 
+                    if (!MeetsInstallableCondition(catalogItem, out var conditionReason, out var conditionCode))
+                    {
+                        ConsoleLogger.Info($"Skipping {item.Name}: {conditionReason}");
+                        _sessionLogger?.LogStatusCheck(
+                            catalogItem.Name,
+                            catalogItem.Version,
+                            "skipped",
+                            conditionReason,
+                            conditionCode,
+                            DetectionMethod.None,
+                            null,
+                            false);
+                        break;
+                    }
+
                     // Go treats both install and update actions the same - calls CheckStatus
                     var status = _statusService.CheckStatus(catalogItem, item.Action.ToLowerInvariant(), _config.CachePath);
                     ConsoleLogger.Detail($"    CheckStatus for {item.Name}: NeedsAction={status.NeedsAction}, IsUpdate={status.IsUpdate}, Status={status.Status}, Reason={status.Reason}, ReasonCode={status.ReasonCode}");
@@ -1816,6 +1847,13 @@ public class UpdateEngine : IDisposable
                 continue;
             }
 
+            // Left out of the run, not planned and then skipped, so it is not shown as pending.
+            if (!MeetsInstallableCondition(depItem, out var conditionReason, out _))
+            {
+                LogInfo($"Skipping dependency {depItem.Name}: {conditionReason}");
+                continue;
+            }
+
             // A present managed_updates item whose status check failed is left alone
             // here too. Munki 7's installedState reads the failed check as installed
             // whenever the item is processed, as a dependency as well, so nothing is
@@ -2181,7 +2219,7 @@ public class UpdateEngine : IDisposable
 
             var key = mi.Name.ToLowerInvariant();
             if (!catalogMap.TryGetValue(key, out var cat)) continue;
-            if (!cat.Precache) continue;
+            if (!cat.Precache || !cat.InstallableConditionMet) continue;
 
             // Skip script-only items (no installer to download)
             if (string.IsNullOrEmpty(cat.Installer?.Location)) continue;
@@ -2267,6 +2305,21 @@ public class UpdateEngine : IDisposable
                 "skipped",
                 agentSkipReason,
                 agentSkipCode,
+                DetectionMethod.None,
+                null,
+                false);
+            return true;
+        }
+
+        if (!MeetsInstallableCondition(item, out var conditionReason, out var conditionCode))
+        {
+            LogInfo($"Skipping {item.Name}: {conditionReason}");
+            _sessionLogger?.LogStatusCheck(
+                item.Name,
+                item.Version,
+                "skipped",
+                conditionReason,
+                conditionCode,
                 DetectionMethod.None,
                 null,
                 false);
@@ -3579,12 +3632,13 @@ public class UpdateEngine : IDisposable
             // request that is not installed is still to be installed.
             if (!hadOutcome
                 && catItem != null
-                && action is ("install" or "optional" or "default")
+                && action is ("install" or "update" or "optional" or "default")
                 && !toInstallNames.Contains(key)
                 && !toUpdateNames.Contains(key)
                 && !InstalledByStatusCheck(catItem))
             {
-                if (action != "install")
+                // An item its installable_condition keeps off this computer is not pending.
+                if (action != "install" || !catItem.InstallableConditionMet)
                     continue;
 
                 var notInstalled = _checkedStatus[catItem.Name];
@@ -3766,6 +3820,13 @@ public class UpdateEngine : IDisposable
 
                 var action = ReportedAction(mi);
 
+                // An item its installable_condition keeps off this computer is neither offered
+                // nor pending. One that is installed anyway stays listed, so it can be removed.
+                if (cat is { InstallableConditionMet: false }
+                    && action is ("install" or "update" or "optional")
+                    && !InstalledByStatusCheck(cat))
+                    continue;
+
                 switch (action)
                 {
                     case "install":
@@ -3799,7 +3860,9 @@ public class UpdateEngine : IDisposable
                         // Targeted runs (--item) schedule only the filtered subset, but a
                         // queued self-serve item outside the filter is still pending — keep
                         // its record so the Updates list survives partial writes.
-                        var installPending = needsAction && (installScheduled || mi.PromotedFromOptional);
+                        var installPending = needsAction
+                            && cat is not { InstallableConditionMet: false }
+                            && (installScheduled || mi.PromotedFromOptional);
 
                         if (installPending)
                         {
@@ -3860,8 +3923,9 @@ public class UpdateEngine : IDisposable
                             info.Removals.Add(item);
                         }
 
-                        // A user-removed optional item stays offered on the optional list.
-                        if (mi.PromotedFromOptional)
+                        // A user-removed optional item stays offered on the optional list,
+                        // unless its installable_condition keeps it off this computer.
+                        if (mi.PromotedFromOptional && (stillInstalled || cat is not { InstallableConditionMet: false }))
                         {
                             info.OptionalInstalls.Add(BuildOptionalInstallRecord(
                                 mi.Name, cat, removalPending ? "will-be-removed" : null));
@@ -4027,10 +4091,19 @@ public class UpdateEngine : IDisposable
             var status = _statusService.CheckStatus(cat, "install", _config.CachePath);
             optItem.Installed = !status.NeedsAction;
             optItem.InstalledVersion = status.InstalledVersion;
-            optItem.NeedsUpdate = status.IsUpdate;
-            optItem.Status = pendingStatus ?? (status.NeedsAction
-                ? (status.IsUpdate ? "update-available" : "not-installed")
-                : "installed");
+            // No update is offered for an item this computer may not install.
+            if (status.IsUpdate && !cat.InstallableConditionMet)
+            {
+                optItem.Installed = true;
+                optItem.Status = pendingStatus ?? "installed";
+            }
+            else
+            {
+                optItem.NeedsUpdate = status.IsUpdate;
+                optItem.Status = pendingStatus ?? (status.NeedsAction
+                    ? (status.IsUpdate ? "update-available" : "not-installed")
+                    : "installed");
+            }
 
             // Check if installer is precached (already downloaded to local cache)
             if (!string.IsNullOrEmpty(cat.Installer?.Location))

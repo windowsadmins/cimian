@@ -52,6 +52,7 @@ These gate whether an item is even considered on a given device.
 | `minimum_os_version` | string | unset | Minimum Windows version, e.g. `10.0.19045`. Gates the `install` and `update` actions. |
 | `maximum_os_version` | string | unset | Maximum Windows version. Same gating. |
 | `minimum_cimian_version` | string | unset | Minimum version of the Cimian agent itself. Same gating. |
+| `installable_condition` | string | unset | A condition the computer has to meet, such as `machine_type == "laptop"`. See [Conditions on a package](Conditional-Items#conditions-on-a-package). |
 | `requires` | list of string | `[]` | Names of packages that must be installed first. Resolved into the run and installed ahead of this item. A failed dependency aborts this item. See [Dependencies And Update Chains](Dependencies-And-Update-Chains). |
 | `update_for` | list of string | `[]` | Declares this item to be an update to the named packages. When one of those packages is processed, this item is pulled in and installed after it. A failure here warns but does not fail the parent. |
 

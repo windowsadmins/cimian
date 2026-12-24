@@ -40,10 +40,16 @@ public class CatalogService : IDisposable
     }
 
     /// <summary>
-    /// Downloads and loads all configured catalogs
+    /// Downloads and loads all configured catalogs, keeping one item per name: the highest
+    /// version whose installable_condition this computer meets. When it meets none, the
+    /// highest version is kept with InstallableConditionMet false, so an item that is already
+    /// installed can still be removed.
     /// </summary>
-    public async Task<Dictionary<string, CatalogItem>> LoadCatalogsAsync()
+    /// <param name="evaluateCondition">Evaluates an installable_condition; it is asked once per
+    /// distinct condition. Without it, conditions are not looked at.</param>
+    public async Task<Dictionary<string, CatalogItem>> LoadCatalogsAsync(Func<string, bool>? evaluateCondition = null)
     {
+        var conditionResults = new Dictionary<string, bool>(StringComparer.Ordinal);
         var items = new Dictionary<string, CatalogItem>(StringComparer.OrdinalIgnoreCase);
         var catalogs = _config.Catalogs.Count > 0 ? _config.Catalogs : new List<string> { "Production" };
         var sysArch = GetSystemArchitecture();
@@ -62,11 +68,22 @@ public class CatalogService : IDisposable
                     ConsoleLogger.Debug($"Skipping item (arch mismatch) item: {item.Name} arch: {string.Join(",", item.SupportedArch ?? new List<string>())} sysArch: {sysArch}");
                     continue;
                 }
+
+                if (evaluateCondition != null && !string.IsNullOrWhiteSpace(item.InstallableCondition))
+                {
+                    if (!conditionResults.TryGetValue(item.InstallableCondition, out var met))
+                    {
+                        met = evaluateCondition(item.InstallableCondition);
+                        conditionResults[item.InstallableCondition] = met;
+                    }
+                    item.InstallableConditionMet = met;
+                    if (!met)
+                        ConsoleLogger.Debug($"installable_condition not met item: {item.Name} version: {item.Version} condition: {item.InstallableCondition}");
+                }
                 
                 var key = item.Name.ToLowerInvariant();
                 // Keep highest version if duplicate
-                if (!items.ContainsKey(key) || 
-                    CompareVersions(item.Version, items[key].Version) > 0)
+                if (!items.TryGetValue(key, out var kept) || IsPreferred(item, kept))
                 {
                     if (items.ContainsKey(key))
                     {
@@ -87,6 +104,15 @@ public class CatalogService : IDisposable
 
         return items;
     }
+
+    /// <summary>
+    /// Whether an item replaces the one of the same name kept so far: an item this computer
+    /// may install comes before one it may not, then the higher version wins.
+    /// </summary>
+    internal static bool IsPreferred(CatalogItem candidate, CatalogItem kept) =>
+        candidate.InstallableConditionMet == kept.InstallableConditionMet
+            ? CompareVersions(candidate.Version, kept.Version) > 0
+            : candidate.InstallableConditionMet;
 
     /// <summary>
     /// Downloads a specific catalog from the server
