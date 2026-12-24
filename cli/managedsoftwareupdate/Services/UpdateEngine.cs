@@ -2953,7 +2953,7 @@ public class UpdateEngine : IDisposable
             }
         }
         
-        // Build client identifier hierarchy (e.g., Assigned/Staff/IT/B1115/Desktop)
+        // Build client identifier hierarchy (e.g., Assigned/Staff/IT/Example/Desktop)
         var clientId = _config.ClientIdentifier;
         if (!string.IsNullOrEmpty(clientId))
         {
