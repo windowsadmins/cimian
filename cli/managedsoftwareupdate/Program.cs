@@ -300,7 +300,6 @@ public class Program
         Console.WriteLine($"  NoPreflight: {config.NoPreflight}");
         Console.WriteLine($"  NoPostflight: {config.NoPostflight}");
         Console.WriteLine($"  PreflightFailureAction: {config.PreflightFailureAction}");
-        Console.WriteLine($"  PostflightFailureAction: {config.PostflightFailureAction}");
         Console.WriteLine($"  LocalOnlyManifest: {config.LocalOnlyManifest ?? "(not set)"}");
         Console.WriteLine($"  LoopGuardEnabled: {config.LoopGuardEnabled}");
         Console.WriteLine($"  AuthUser: {(string.IsNullOrEmpty(config.AuthUser) ? "(not set)" : "***")}");
@@ -457,7 +456,6 @@ public class Program
         // Cache configuration section (matches Go output)
         Console.WriteLine();
         Console.WriteLine("Cache Configuration:");
-        Console.WriteLine($"  Use Cache: {config.UseCache}");
         Console.WriteLine($"  Retention: {config.CacheRetentionDays} days");
 
         return 0;

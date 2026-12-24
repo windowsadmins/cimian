@@ -83,9 +83,6 @@ public class CimianConfig
     [YamlMember(Alias = "PreflightFailureAction")]
     public string PreflightFailureAction { get; set; } = "continue";
 
-    [YamlMember(Alias = "PostflightFailureAction")]
-    public string PostflightFailureAction { get; set; } = "continue";
-
     [YamlMember(Alias = "CheckOnly")]
     public bool CheckOnly { get; set; }
 
@@ -122,9 +119,6 @@ public class CimianConfig
 
     [YamlMember(Alias = "InstallerTimeout")]
     public int InstallerTimeout { get; set; } = 900; // 15 minutes default
-
-    [YamlMember(Alias = "UseCache")]
-    public bool UseCache { get; set; } = true;
 
     [YamlMember(Alias = "CacheRetentionDays")]
     public int CacheRetentionDays { get; set; } = 30;

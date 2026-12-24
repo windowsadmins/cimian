@@ -229,10 +229,7 @@ Use it when you know the cache contents are wrong, not as routine housekeeping.
 
 ## Keys that do not do what their name suggests
 
-- **`UseCache`** is a recognised `Config.yaml` key, defaults to `true`, and is printed by
-  `managedsoftwareupdate --cache-status`. **Nothing else reads it.** Setting it to `false` does not
-  disable caching. Caching is unconditional; the only lever over cached payloads is
-  `CacheRetentionDays`.
+- Caching cannot be turned off. The only lever over cached payloads is `CacheRetentionDays`.
 - `shared` configuration models carrying keys such as `max_concurrent_downloads`,
   `download_timeout` and `verify_hashes` exist in the codebase but are not the client's
   configuration and are not read by the download path. Do not put them in `Config.yaml`.
