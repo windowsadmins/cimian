@@ -208,8 +208,8 @@ Step by step:
 
 The client is configured by `C:\ProgramData\ManagedInstalls\Config.yaml`, whose keys are
 PascalCase. Only two are needed to start: `SoftwareRepoURL` and, usually,
-`ClientIdentifier`. Four of them can be overridden by policy under
-`HKLM\SOFTWARE\Policies\Cimian`. See [Client Configuration](Client-Configuration).
+`ClientIdentifier`. Policy under `HKLM\SOFTWARE\Policies\Cimian`
+can override any of them. See [Client Configuration](Client-Configuration).
 
 ## What Cimian does not do
 

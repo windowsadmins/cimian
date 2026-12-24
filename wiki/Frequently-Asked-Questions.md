@@ -53,10 +53,9 @@ context, detected by a file or registry check rather than an MSI product code â€
 ProductCode changes on every build. See
 [Deploying Cimian With Intune](Deploying-Cimian-With-Intune).
 
-Configuration can be delivered by policy: the client reads `SoftwareRepoURL`,
-`ClientIdentifier`, `InstallerTimeout` and `CacheRetentionDays` from
-`HKLM\SOFTWARE\Policies\Cimian`, and policy wins over `Config.yaml`. Those four values are
-the whole policy surface â€” no other setting can be set that way. See
+Configuration can be delivered by policy: the client reads any of its
+settings from `HKLM\SOFTWARE\Policies\Cimian`, under the same names as in `Config.yaml`, and
+policy wins over the file. See
 [Configuring Clients With Intune](Configuring-Clients-With-Intune).
 
 One trap when reusing scripts across the two systems: **the polarity is opposite**. Cimian's

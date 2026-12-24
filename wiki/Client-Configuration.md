@@ -211,34 +211,40 @@ writes defaults; both leave every other key in the file as it was.
 | `CloudProvider` | string | `none` | Written by `cimiimport --config` (`aws`, `azure` or `none`). Nothing reads it. |
 | `CloudBucket` | string | empty | Written by `cimiimport --config`. Nothing reads it. |
 
-## Precedence: the registry policy override
+## Precedence: policy and machine settings
 
-Cimian reads a small policy key on every configuration load, and **policy always
-wins over the file**. The order is:
+Every key in this page that `managedsoftwareupdate` reads can also be set in the registry,
+in two places. The order is, highest first:
 
-1. Built-in defaults
-2. `Config.yaml`
-3. Blank-path normalisation, which resets an explicitly empty `CachePath`,
-   `CatalogsPath` or `ManifestsPath` back to its default
-4. `HKLM\SOFTWARE\Policies\Cimian`
+1. A command-line flag, for that run only
+2. Policy: `HKLM\SOFTWARE\Policies\Cimian`, written by an MDM or Group Policy
+3. Machine settings: `HKLM\SOFTWARE\Cimian\Settings`, set per computer by an administrator
+4. `Config.yaml`
+5. Built-in defaults
 
-The policy key is opened read-only. If it does not exist, nothing happens. If
-reading it fails, the failure is logged at debug level and the file's values are
-used. Policy is applied on every load path, including the paths taken when
-`Config.yaml` is missing or fails to parse — so a client with no configuration
-file at all still honours policy.
+Value names are the `Config.yaml` key names. Both keys are read in the 64-bit view, on every
+configuration load. Environment variables are not a source.
 
-**`managedsoftwareupdate` honours only four values, and no others:**
+| Setting type | Registry type |
+|---|---|
+| Text | `REG_SZ` or `REG_EXPAND_SZ` |
+| True or false | `REG_DWORD` 0 or 1, or `REG_SZ` holding `true`, `false`, `yes`, `no`, `1` or `0` |
+| Number | `REG_DWORD`, `REG_QWORD`, or `REG_SZ` holding an integer |
+| List | `REG_MULTI_SZ`, or `REG_SZ` with one entry per line |
 
-| Value name | Registry type | Applied when |
-|---|---|---|
-| `SoftwareRepoURL` | `REG_SZ` | Non-blank. Surrounding whitespace is trimmed. |
-| `ClientIdentifier` | `REG_SZ` | Non-blank. Surrounding whitespace is trimmed. |
-| `InstallerTimeout` | `REG_DWORD` or `REG_SZ` holding an integer | The value is 60 or greater. |
-| `CacheRetentionDays` | `REG_DWORD` or `REG_SZ` holding an integer | The value is 0 or greater. |
+A blank text value or an empty list counts as not set. A value that cannot be read as its type
+is ignored with a warning, and the next source applies. So is an `InstallerTimeout` below 60
+and any negative number. A `CachePath` from the registry has to pass the same safety check as
+one from the file.
 
-The engine ignores anything else under that key. There is no policy override
-for catalogs, authentication, loop-guard settings, script behaviour or logging.
+When `Config.yaml` is missing, a run goes on only if policy or machine settings supply
+`SoftwareRepoURL`. When the file exists but is refused or cannot be parsed, the run stops.
+
+`managedsoftwareupdate --show-config` lists the keys the registry set and which layer set them.
+
+The keys only the repository tools read, such as `RepoPath` and `DefaultCatalog`, come from
+`Config.yaml` alone.
+
 Managed Software Center and CimianStatus read further values from the same key, for
 branding, the Help link and category icons; see
 [Configuring Clients With Intune](Configuring-Clients-With-Intune).

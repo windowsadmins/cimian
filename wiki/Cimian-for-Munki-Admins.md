@@ -222,9 +222,9 @@ ClientIdentifier: WORKSTATION-01
 ```
 
 Unknown keys are ignored silently, so a snake_case key is accepted and does nothing. MDM
-policy can override exactly four engine values — `SoftwareRepoURL`, `ClientIdentifier`,
-`InstallerTimeout` and `CacheRetentionDays` — under `HKLM\SOFTWARE\Policies\Cimian`; Managed Software Center reads a few more from the
-same key for branding. See [Client Configuration](Client-Configuration).
+policy can set every engine setting under `HKLM\SOFTWARE\Policies\Cimian`, and an administrator
+can set them per computer under `HKLM\SOFTWARE\Cimian\Settings`; Managed Software Center reads a
+few more from the policy key for branding. See [Client Configuration](Client-Configuration).
 
 **Logs are per-session directories, not one growing text file.** Each run writes
 `logs\YYYY-MM-DD\HHmm\` containing `install.log`, `events.jsonl` and `session.json`, plus

@@ -9,18 +9,14 @@ itself, see [Deploying Cimian With Intune](Deploying-Cimian-With-Intune).
 
 Read this first, because it decides your whole approach.
 
-The client engine, `managedsoftwareupdate`, reads exactly **four** settings from a
-registry policy key. Managed Software Center and CimianStatus read a few more from
-the same key, for branding, the Help link and category icons; those are covered
-under [Policy values for Managed Software Center](#policy-values-for-managed-software-center)
-below. Everything else in [Client Configuration](Client-Configuration) — catalogs, authentication,
-loop-guard tuning, script behaviour, auto-removal, client certificates — can only
-be set in `Config.yaml`, and `Config.yaml` can only reach a device as a file. It
-has no MDM surface at all.
+The client engine, `managedsoftwareupdate`, reads every one of its settings from a registry
+policy key, under the same names as in [Client Configuration](Client-Configuration). Managed
+Software Center and CimianStatus read a few more from the same key, for branding, the Help
+link and category icons; those are covered under
+[Policy values for Managed Software Center](#policy-values-for-managed-software-center) below.
 
-So a typical deployment uses both mechanisms: a configuration file delivered as a
-package for the full settings, and, where you want a fleet-wide setting to
-override whatever is in that file, the policy key.
+A client can run on policy alone, as long as policy sets `SoftwareRepoURL`. A configuration
+file is still useful for defaults that policy then overrides.
 
 Cimian does not read `HKLM\SOFTWARE\Cimian\Config`. Older documentation
 describing a broad configuration surface at that key, delivered over
@@ -33,22 +29,25 @@ something that has never existed in the client.
 HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Cimian
 ```
 
-| Value name | Type | Applied when | Overrides |
-|---|---|---|---|
-| `SoftwareRepoURL` | `REG_SZ` | Non-blank; whitespace is trimmed | `SoftwareRepoURL` |
-| `ClientIdentifier` | `REG_SZ` | Non-blank; whitespace is trimmed | `ClientIdentifier` |
-| `InstallerTimeout` | `REG_DWORD`, or `REG_SZ` holding an integer | Value is 60 or greater | `InstallerTimeout` |
-| `CacheRetentionDays` | `REG_DWORD`, or `REG_SZ` holding an integer | Value is 0 or greater | `CacheRetentionDays` |
+Each value has the name of its `Config.yaml` key. These are the ones most often set:
 
-Both numeric values accept a DWORD or a numeric string, because a Policy CSP
-delivers ADMX decimal elements either way depending on the profile type.
+| Value name | Type | Applied when |
+|---|---|---|
+| `SoftwareRepoURL` | `REG_SZ` | Non-blank; whitespace is trimmed |
+| `ClientIdentifier` | `REG_SZ` | Non-blank; whitespace is trimmed |
+| `Catalogs` | `REG_MULTI_SZ`, or `REG_SZ` with one entry per line | At least one entry |
+| `InstallerTimeout` | `REG_DWORD`, or `REG_SZ` holding an integer | Value is 60 or greater |
+| `CacheRetentionDays` | `REG_DWORD`, or `REG_SZ` holding an integer | Value is 0 or greater |
 
-The engine ignores any other value under this key. There is no policy override
-for `Catalogs`, for any authentication setting, or for anything else.
+Numbers and true or false values can be a DWORD or text, because a Policy CSP delivers them
+either way depending on the profile type. See
+[Client Configuration](Client-Configuration) for every type and for the machine settings key,
+which policy overrides.
+
+Any signed-in user can read the policy key, so do not put a password or token in it.
 
 The key is read on every configuration load, so the override applies to every run
-including runs where `Config.yaml` is missing or unparseable, and it always wins
-over the file. Removing a value from the key restores whatever the file says at
+including runs where `Config.yaml` is missing, and it always wins over the file. Removing a value from the key restores whatever the file says at
 the next run.
 
 ## Policy values for Managed Software Center
@@ -118,7 +117,7 @@ That leaves three practical routes.
 
 ### Author and ingest an ADMX
 
-Write an ADMX/ADML pair whose policy elements write the four values above, and any of the Managed Software Center values, under
+Write an ADMX/ADML pair whose policy elements write the settings you want to enforce, and any of the Managed Software Center values, under
 `SOFTWARE\Policies\Cimian`, ingest it with the Policy CSP's `ADMXInstall` node in
 a custom OMA-URI profile, and then configure the resulting policies. This is the
 route the client was designed around, and it gives you a real Intune policy with
@@ -162,7 +161,7 @@ rather than two assignments that can drift apart.
 
 ## Delivering a configuration file
 
-Everything not in the four policy values has to arrive as
+To ship settings as a file instead, or as defaults under policy, deliver
 `%ProgramData%\ManagedInstalls\Config.yaml`. Build a package that writes that
 file and deploy it as a Win32 app.
 
