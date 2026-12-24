@@ -13,8 +13,8 @@ field on its catalog item, and there is no supersession resolution anywhere in
 `managedsoftwareupdate`.
 
 Putting `supersedes:` in a pkgsinfo does nothing. It does not retire an old package, it does not
-suppress an older version, and it does not chain upgrades. Unknown keys are tolerated silently, so
-you get no warning — the key is simply dropped on its way to the device. **Do not rely on it for
+suppress an older version, and it does not chain upgrades. `makecatalogs` warns about
+it, and clients ignore it. **Do not rely on it for
 any pkgsinfo behaviour.** To retire a title, move it into `managed_uninstalls` as described in
 [Uninstalling Software](Uninstalling-Software).
 

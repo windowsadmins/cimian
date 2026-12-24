@@ -59,6 +59,18 @@ public class CatalogBuilderTests : IDisposable
     }
 
     [Fact]
+    public void Run_WarnsThatClientsIgnoreSupersedes()
+    {
+        CreatePkgInfo("new.yaml", "name: New\nversion: 1.0\nsupersedes: [Old]\ncatalogs: [Testing]\n");
+        CreatePkgInfo("plain.yaml", "name: Plain\nversion: 1.0\ncatalogs: [Testing]\n");
+
+        Assert.Equal(0, _builder.Run(_tempDir, silent: true));
+
+        var warning = Assert.Single(_warnings, w => w.Contains("supersedes"));
+        Assert.Contains("new.yaml", warning);
+    }
+
+    [Fact]
     public void Run_WarnsAboutTwoItemsAClientCannotTellApart()
     {
         CreatePkgInfo("a.yaml", "name: App\nversion: 1.0\ncatalogs: [Testing, Production]\n");
