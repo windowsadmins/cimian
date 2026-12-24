@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Windowing;
 using Windows.System;
+using Cimian.Core.Services;
 using Cimian.GUI.ManagedSoftwareCenter.Services;
 using Cimian.GUI.ManagedSoftwareCenter.ViewModels;
 using Cimian.GUI.ManagedSoftwareCenter.Views;
@@ -31,6 +32,10 @@ public partial class MainWindow : Window
 
     // Populated from preferences.yaml help_url / Policies\Cimian HelpURL when valid http(s).
     private Uri? _helpUri;
+
+    private bool _pageReady;
+    private bool _selectingNavItem;
+    private AppLink? _pendingLink;
 
     public MainWindow()
     {
@@ -148,11 +153,19 @@ public partial class MainWindow : Window
         _ = ApplyBrandingAsync();
 
         // Navigate to first page by default
+        _pageReady = true;
         if (NavView.MenuItems.Count > 0)
         {
             NavView.SelectedItem = NavView.MenuItems[0];
             if (NavView.MenuItems[0] is NavigationViewItem firstItem)
                 NavigateToPage(firstItem.Tag?.ToString());
+        }
+
+        // A link the app was opened with goes on top of the first page.
+        if (_pendingLink is { } link)
+        {
+            _pendingLink = null;
+            OpenLink(link);
         }
 
         // Load initial data
@@ -161,6 +174,9 @@ public partial class MainWindow : Window
 
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
+        // Selection that only follows a page already being shown navigates nowhere.
+        if (_selectingNavItem) return;
+
         if (args.SelectedItem is NavigationViewItem selectedItem)
         {
             var tag = selectedItem.Tag?.ToString();
@@ -342,16 +358,61 @@ public partial class MainWindow : Window
             
             // Select the corresponding nav item (for non-detail pages)
             if (pageTag != "detail")
+                SelectNavItem(pageTag);
+        }
+    }
+
+    private void SelectNavItem(string tag)
+    {
+        _selectingNavItem = true;
+        try
+        {
+            foreach (var item in NavView.MenuItems)
             {
-                foreach (var item in NavView.MenuItems)
+                if (item is NavigationViewItem navItem && navItem.Tag?.ToString() == tag)
                 {
-                    if (item is NavigationViewItem navItem && navItem.Tag?.ToString() == pageTag)
-                    {
-                        NavView.SelectedItem = navItem;
-                        break;
-                    }
+                    NavView.SelectedItem = navItem;
+                    break;
                 }
             }
+        }
+        finally
+        {
+            _selectingNavItem = false;
+        }
+    }
+
+    /// <summary>
+    /// Shows the page a link names. A link can only navigate. Before the first page is up
+    /// it is held, or that first navigation would replace it.
+    /// </summary>
+    public void OpenLink(AppLink link)
+    {
+        if (!_pageReady)
+        {
+            _pendingLink = link;
+            return;
+        }
+
+        // With nothing to browse the app is pinned to Updates, and a link does not undo that.
+        if (_updatesOnlyActive && link.Page is not (AppLinkPage.Updates or AppLinkPage.UpdateDetail))
+            link = new AppLink(AppLinkPage.Updates);
+
+        switch (link.Page)
+        {
+            case AppLinkPage.Item:
+                NavigateToItemDetail(link.Name!);
+                break;
+            case AppLinkPage.UpdateDetail:
+                NavigateToUpdateDetail(link.Name!);
+                break;
+            case AppLinkPage.Category:
+                NavigateToCategory(link.Name!);
+                break;
+            default:
+                // The page names are the navigation tags.
+                NavigateToPage(link.Page.ToString().ToLowerInvariant());
+                break;
         }
     }
 
@@ -382,14 +443,7 @@ public partial class MainWindow : Window
             new CategoryNavigationRequest(category),
             new EntranceNavigationTransitionInfo());
 
-        foreach (var item in NavView.MenuItems)
-        {
-            if (item is NavigationViewItem navItem && navItem.Tag?.ToString() == "software")
-            {
-                NavView.SelectedItem = navItem;
-                break;
-            }
-        }
+        SelectNavItem("software");
     }
 
     /// <summary>

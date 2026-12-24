@@ -43,8 +43,38 @@ public class NotificationService : INotificationService
     private void OnNotificationInvoked(AppNotificationManager sender, AppNotificationActivatedEventArgs e)
     {
         // This runs on a background thread; App moves to the window's thread.
-        if (NotificationRoute.For(e.Arguments) is { } page)
+        if (PowerAction.For(e.Arguments) is { } action)
+            PerformPowerAction(action, e.Arguments);
+        else if (NotificationRoute.For(e.Arguments) is { } page)
             App.OpenFromNotification(page);
+    }
+
+    /// <inheritdoc />
+    public bool PerformPowerAction(PowerActionKind action, IDictionary<string, string> arguments)
+    {
+        if (!PowerAction.IsCurrent(arguments, PowerActionRunner.BootUnixSeconds, PowerActionRunner.SessionId))
+        {
+            _logger?.LogInformation("Ignored {Action} from an earlier session", action);
+            return false;
+        }
+
+        if (PowerActionRunner.Run(action) is { } problem)
+        {
+            try
+            {
+                AppNotificationManager.Default.Show(new AppNotificationBuilder()
+                    .AddArgument("action", "viewUpdates")
+                    .AddText(action == PowerActionKind.Restart ? "Restart not started" : "Sign-out not started")
+                    .AddText(problem)
+                    .BuildNotification());
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "Failed to show {Action} problem", action);
+            }
+        }
+
+        return true;
     }
 
     /// <inheritdoc />
@@ -141,11 +171,14 @@ public class NotificationService : INotificationService
                 .AddText("Restart required")
                 .AddText("A restart is required to complete software updates.")
                 .AddButton(new AppNotificationButton("Restart Now")
-                    .AddArgument("action", "restartNow"))
+                    .AddArgument("action", PowerAction.RestartNowAction)
+                    .AddArgument(PowerAction.StampArgument, PowerActionRunner.CurrentStamp))
                 .AddButton(new AppNotificationButton("Later")
                     .AddArgument("action", "restartLater"));
 
-            AppNotificationManager.Default.Show(builder.BuildNotification());
+            var notification = builder.BuildNotification();
+            notification.ExpiresOnReboot = true;
+            AppNotificationManager.Default.Show(notification);
 
             _logger?.LogDebug("Showed restart required notification");
         }
@@ -165,11 +198,14 @@ public class NotificationService : INotificationService
                 .AddText("Logout required")
                 .AddText("Please log out to complete software updates.")
                 .AddButton(new AppNotificationButton("Log Out Now")
-                    .AddArgument("action", "logoutNow"))
+                    .AddArgument("action", PowerAction.LogOutNowAction)
+                    .AddArgument(PowerAction.StampArgument, PowerActionRunner.CurrentStamp))
                 .AddButton(new AppNotificationButton("Later")
                     .AddArgument("action", "dismiss"));
 
-            AppNotificationManager.Default.Show(builder.BuildNotification());
+            var notification = builder.BuildNotification();
+            notification.ExpiresOnReboot = true;
+            AppNotificationManager.Default.Show(notification);
 
             _logger?.LogDebug("Showed logout required notification");
         }

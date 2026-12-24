@@ -4357,6 +4357,8 @@ public class UpdateEngine : IDisposable
         {
             ConsoleLogger.Warn("Restart recommended - please restart your computer to complete updates");
             _sessionLogger?.Log("INFO", "Restart recommended (interactive mode - not forcing)");
+            // The user's own run: Managed Software Center offers the restart.
+            _statusReporter?.RestartRequired();
         }
     }
 
@@ -4395,6 +4397,7 @@ public class UpdateEngine : IDisposable
         {
             ConsoleLogger.Warn("Logout recommended - please log out and back in to complete updates");
             _sessionLogger?.Log("INFO", "Logout recommended (interactive mode - not forcing)");
+            _statusReporter?.LogoutRequired();
         }
     }
 

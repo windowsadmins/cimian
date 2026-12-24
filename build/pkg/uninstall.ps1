@@ -98,5 +98,16 @@ try {
     Write-Warning "Failed to remove registry key: $_"
 }
 
+# 7. Remove the cimian:// protocol registration
+try {
+    $protocolKey = "HKLM:\SOFTWARE\Classes\cimian"
+    if (Test-Path $protocolKey) {
+        Remove-Item -Path $protocolKey -Recurse -Force -ErrorAction Stop
+        Write-Host "Removed cimian:// protocol"
+    }
+} catch {
+    Write-Warning "Failed to remove cimian:// protocol: $_"
+}
+
 Write-Host "CimianTools uninstall completed" -ForegroundColor Yellow
 exit 0

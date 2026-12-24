@@ -188,6 +188,14 @@ public class StatusReporter : IDisposable
         });
     }
 
+    /// <summary>Tells the GUI that this run's changes need a restart.</summary>
+    public void RestartRequired() =>
+        SendMessage(new StatusMessage { Type = StatusMessageTypes.RestartRequired });
+
+    /// <summary>Tells the GUI that this run's changes need the user to sign out.</summary>
+    public void LogoutRequired() =>
+        SendMessage(new StatusMessage { Type = StatusMessageTypes.LogoutRequired });
+
     private void StartCommandReader()
     {
         if (_commandReadTask is { IsCompleted: false }) return;

@@ -219,8 +219,45 @@ rewrites them.
 
 MSC raises Windows toast notifications for updates available, install complete, install
 failed, restart required and logout required. Clicking one opens MSC on the item or
-the Updates page. **Restart Now** and **Log Out Now** do nothing yet: the user restarts or
-signs out from the Start menu.
+the Updates page.
+
+The restart and logout notifications appear when a run the user started from MSC installs
+or removes something that needs one. That run never restarts the machine by itself. The
+notification offers **Restart Now** or **Log Out Now**, and **Later**.
+
+- Both buttons act as the signed-in user and never force anything. A program with unsaved
+  work holds up the restart or sign-out, and Windows asks the user about it.
+- If Windows refuses, for example because another user is signed in, a second notification
+  says so and the user restarts or signs out from the Start menu.
+- A button clicked after the machine has already restarted, or after the user has signed in
+  again, restarts nothing.
+
+`auto` and `bootstrap` runs schedule their own restart and do not use these buttons; see
+[How Cimian Runs](How-Cimian-Runs).
+
+## Links
+
+`cimian://` links open MSC on a page or an item, from a web page, a mail message, a
+shortcut or the Run box. The installer registers the scheme.
+
+| Link | Opens |
+|---|---|
+| `cimian://item/<name>` | The item's detail page |
+| `cimian://updatedetail/<name>` | The item's detail page, with Updates behind it |
+| `cimian://category/<name>` | The Software page filtered to that category |
+| `cimian://software`, `categories`, `myitems`, `updates`, `history` | That page |
+
+`<name>` is the item's `name` from its pkgsinfo, percent-encoded where needed, as in
+`cimian://item/Google%20Chrome`. Munki's page names work after `cimian://` too:
+`detail-<name>`, `updatedetail-<name>`, `category-<name>`, `category-all` and `notify`,
+with or without `.html`. `filter-…` and `developer-…` open the Software page. The
+`munki://` scheme itself is not registered.
+
+A link can only show a page. No link installs or removes anything, runs a command,
+restarts, signs out or opens a file, and MSC ignores one it cannot read. When there is
+nothing to browse and MSC shows only Updates, a link does not leave that page.
+
+MSC runs once per user: following a link while it is open brings that window forward.
 
 ## The administrator's view
 
@@ -295,16 +332,11 @@ mirrored down automatically; see
 
 ## Limitations
 
-- **`cimian://` deep links do not work.** The URI handling is written and the protocol is
-  declared in a packaged app manifest, but MSC ships unpackaged and nothing registers the
-  scheme, so no `cimian://` link resolves on an installed machine.
-- **Restart Now and Log Out Now do nothing** on a toast.
 - **No screenshots and no release notes.** The panels exist, but the client never publishes
   the data that fills them.
 - **Pre-install, pre-upgrade and pre-uninstall alert dialogs, blocking-application warnings
   and dependency lists are read from `InstallInfo.yaml` but never written into it**, so they
   do not appear.
-- **No single-instance guard** — MSC can be launched more than once.
 - MSC does no work when the `CimianWatcher` service is stopped: requests are written and
   never consumed.
 

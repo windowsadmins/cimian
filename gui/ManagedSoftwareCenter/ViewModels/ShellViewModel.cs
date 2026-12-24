@@ -25,6 +25,8 @@ public partial class ShellViewModel : ObservableObject
     private readonly IPreferencesService _preferencesService;
     private readonly IAlertService _alertService;
 
+    private bool _restartOrLogoutPending;
+
     [ObservableProperty]
     public partial int AvailableCount { get; set; }
 
@@ -406,10 +408,12 @@ public partial class ShellViewModel : ObservableObject
                 break;
                 
             case ProgressMessageType.RestartRequired:
+                _restartOrLogoutPending = true;
                 _notificationService.ShowRestartRequired();
                 break;
                 
             case ProgressMessageType.LogoutRequired:
+                _restartOrLogoutPending = true;
                 _notificationService.ShowLogoutRequired();
                 break;
         }
@@ -455,8 +459,10 @@ public partial class ShellViewModel : ObservableObject
                 IsObnoxiousMode = false;
             }
 
-            // Show completion notification
-            _notificationService.ShowUpdatesAvailable(0); // "All up to date" if count is 0
+            // Show completion notification. Not while a restart or sign-out is still
+            // needed: "up to date" would be untrue, and would cover that notification.
+            if (!_restartOrLogoutPending)
+                _notificationService.ShowUpdatesAvailable(0); // "All up to date" if count is 0
         }
         catch
         {
@@ -471,6 +477,9 @@ public partial class ShellViewModel : ObservableObject
     /// </summary>
     private void OnProgressConnectionChanged(object? sender, bool connected)
     {
+        if (connected)
+            _restartOrLogoutPending = false;
+
         if (connected && !IsInstalling)
         {
             // MSU connected without the GUI having triggered a targeted run — it

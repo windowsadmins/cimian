@@ -4,6 +4,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Windows.AppLifecycle;
+using Microsoft.Windows.AppNotifications;
+using Cimian.Core.Services;
 using Cimian.GUI.ManagedSoftwareCenter.Services;
 using Cimian.GUI.ManagedSoftwareCenter.ViewModels;
 
@@ -94,14 +96,33 @@ public partial class App : Application
     {
         try
         {
-            // Check for protocol activation (cimian:// deep link)
-            Uri? pendingUri = null;
-            var activationArgs = AppInstance.GetCurrent().GetActivatedEventArgs();
-            if (activationArgs.Kind == ExtendedActivationKind.Protocol &&
-                activationArgs.Data is Windows.ApplicationModel.Activation.IProtocolActivatedEventArgs protocolArgs)
+            var arguments = Environment.GetCommandLineArgs().Skip(1).ToArray();
+            var startedByLink = arguments.Any(AppLink.IsLink);
+
+            // Registered before asking how the app was started, which Windows requires
+            // for a click on a notification to be reported.
+            var notificationService = Services.GetRequiredService<INotificationService>();
+            notificationService.Initialize();
+
+            AppLink? link = null;
+            if (startedByLink)
             {
-                pendingUri = protocolArgs.Uri;
-                LogStartup($"Protocol activation: {pendingUri}");
+                link = AppLink.FromArguments(arguments);
+                LogStartup(link is null ? "Ignored an unsupported link" : $"Opened by a link to {link.Page}");
+            }
+            else if (AppInstance.GetCurrent().GetActivatedEventArgs() is
+                { Kind: ExtendedActivationKind.AppNotification, Data: AppNotificationActivatedEventArgs clicked })
+            {
+                // A notification left in the notification centre can start the app.
+                if (PowerAction.For(clicked.Arguments) is { } action &&
+                    notificationService.PerformPowerAction(action, clicked.Arguments))
+                {
+                    Environment.Exit(0);
+                }
+
+                link = PowerAction.For(clicked.Arguments) is not null
+                    ? new AppLink(AppLinkPage.Updates)
+                    : AppLink.Parse(NotificationRoute.For(clicked.Arguments)?.OriginalString);
             }
 
             // Brand colours have to be in the resource system before the first control loads.
@@ -111,31 +132,19 @@ public partial class App : Application
                 LogStartup($"Branding: {warning}");
 
             LogStartup("OnLaunched starting - creating MainWindow...");
-            s_mainWindow = new MainWindow();
+            var window = new MainWindow();
+            s_mainWindow = window;
+            if (link is not null)
+                window.OpenLink(link);
             LogStartup("MainWindow created - activating...");
-            s_mainWindow.Activate();
+            window.Activate();
             LogStartup("MainWindow activated - initializing services...");
 
-            // Initialize services
-            var notificationService = Services.GetRequiredService<INotificationService>();
-            notificationService.Initialize();
-
-            // A click on a notification left in the notification centre can start the app.
-            if (activationArgs.Kind != ExtendedActivationKind.Protocol &&
-                AppInstance.GetCurrent().GetActivatedEventArgs() is
-                    { Kind: ExtendedActivationKind.AppNotification, Data: Microsoft.Windows.AppNotifications.AppNotificationActivatedEventArgs clicked })
-            {
-                pendingUri = NotificationRoute.For(clicked.Arguments);
-            }
+            // Links handed over by a second start while this one was still opening.
+            SingleInstance.Attach(window.DispatcherQueue, ShowWindow);
 
             var progressClient = Services.GetRequiredService<IProgressPipeClient>();
             await progressClient.ConnectAsync();
-
-            // Handle pending deep link after window is ready
-            if (pendingUri != null)
-            {
-                HandleProtocolActivation(pendingUri);
-            }
 
             LogStartup("OnLaunched complete.");
         }
@@ -150,72 +159,37 @@ public partial class App : Application
     /// </summary>
     public static void OpenFromNotification(Uri page)
     {
-        s_mainWindow?.DispatcherQueue.TryEnqueue(() =>
-        {
-            if (s_mainWindow.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
-                { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } presenter)
-            {
-                presenter.Restore();
-            }
-
-            s_mainWindow.Activate();
-            HandleProtocolActivation(page);
-        });
+        s_mainWindow?.DispatcherQueue.TryEnqueue(() => ShowWindow(AppLink.Parse(page.OriginalString)));
     }
 
     /// <summary>
-    /// Handles cimian:// protocol URIs. Accepts both host-based and path-based shapes:
-    ///   cimian://item/Firefox            (path form, preferred)
-    ///   cimian://showitem?name=Firefox   (legacy query form)
-    ///   cimian://category/Browsers
-    ///   cimian://updatedetail/Firefox
-    ///   cimian://updates | history | categories | myitems | software
+    /// Restores and focuses the window, then opens the link's page if there is one.
+    /// Must run on the window's thread.
+    /// </summary>
+    private static void ShowWindow(AppLink? link)
+    {
+        if (s_mainWindow is not MainWindow window) return;
+
+        if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
+            { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } presenter)
+        {
+            presenter.Restore();
+        }
+
+        window.Activate();
+        SingleInstance.BringToFront(WinRT.Interop.WindowNative.GetWindowHandle(window));
+
+        if (link is not null)
+            window.OpenLink(link);
+    }
+
+    /// <summary>
+    /// Opens a cimian:// link clicked inside the app. <see cref="AppLink"/> lists the forms.
     /// </summary>
     public static void HandleProtocolActivation(Uri uri)
     {
-        if (s_mainWindow is not MainWindow mainWindow) return;
-
-        var verb = uri.Host.ToLowerInvariant();
-        var pathSegments = (uri.AbsolutePath ?? string.Empty)
-            .Trim('/')
-            .Split('/', StringSplitOptions.RemoveEmptyEntries);
-        var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
-        var argument = pathSegments.Length > 0
-            ? Uri.UnescapeDataString(pathSegments[0])
-            : query["name"];
-
-        switch (verb)
-        {
-            case "item":
-            case "showitem":
-                if (!string.IsNullOrEmpty(argument))
-                    mainWindow.NavigateToItemDetail(argument);
-                else
-                    mainWindow.NavigateToPage("software");
-                break;
-            case "updatedetail":
-                if (!string.IsNullOrEmpty(argument))
-                    mainWindow.NavigateToUpdateDetail(argument);
-                else
-                    mainWindow.NavigateToPage("updates");
-                break;
-            case "category":
-                if (!string.IsNullOrEmpty(argument))
-                    mainWindow.NavigateToCategory(argument);
-                else
-                    mainWindow.NavigateToPage("categories");
-                break;
-            case "updates":
-            case "history":
-            case "categories":
-            case "myitems":
-            case "software":
-                mainWindow.NavigateToPage(verb);
-                break;
-            default:
-                mainWindow.NavigateToPage("software");
-                break;
-        }
+        if (s_mainWindow is MainWindow window && AppLink.Parse(uri.OriginalString) is { } link)
+            window.OpenLink(link);
     }
 
     private void App_UnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
