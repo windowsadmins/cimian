@@ -190,10 +190,9 @@ including by `manifestutil` itself, the next time it edits that manifest.
 `manifestutil` edits untouched. See [Manifests](Manifests) for what these keys mean and
 how inclusion resolves.
 
-Any other key does **not** survive. When `--add-pkg` or `--remove-pkg` saves a manifest,
-the file is rewritten from `name`, the four package sections, `included_manifests` and
-`catalogs` only. `conditional_items` and every other key are dropped without a warning,
-and comments are lost. Edit a manifest that uses any other key by hand.
+Every other key survives too. When `--add-pkg` or `--remove-pkg` saves a manifest, it keeps
+`conditional_items` and any key it does not know, in the order they were in. Comments are
+lost.
 
 ## Listing what a manifest resolves to
 
@@ -289,8 +288,7 @@ manifestutil --manifest WORKSTATION-01 --add-pkg ExampleApp
 - No interactive mode. Every action is one command.
 - Only the four package sections are editable. `included_manifests`, `catalogs`,
   `conditional_items` and any other key must be hand-edited.
-- Saving a manifest drops every key except `name`, the four package sections,
-  `included_manifests` and `catalogs`, including `conditional_items`.
+- Saving a manifest loses its comments.
 - Items are never validated against catalogs, so misspelled package names are
   accepted.
 - `--list-manifests` does not recurse into subdirectories of `manifests\`.

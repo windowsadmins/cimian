@@ -221,14 +221,13 @@ and the same for a file-based `uninstaller` entry. For a payload that is present
 as `installer size mismatch`. `--skip_payload_check` suppresses all of this, and `--hash_check`
 adds a hash comparison.
 
-`--hash_check` is not usable as a correctness check today. It computes MD5, while
-`installer.hash` holds the SHA-256 digest the client verifies against, so it reports
-`installer hash mismatch` for every item that records a hash.
+`--hash_check` compares each payload's SHA-256 with `installer.hash`, the same digest the
+client verifies.
 
-`makecatalogs` does **not** validate anything else. A pkgsinfo with no `name`, no `version`, a
-misspelled key, a malformed `installs` entry or a nonsense architecture string parses fine and
-is published. Deserialization is the only schema gate, and unknown keys are silently dropped
-rather than rejected.
+`makecatalogs` also leaves out a pkgsinfo with no `name`, and warns about a missing `version`
+and about two items in one catalog that clients cannot tell apart. It checks nothing else: a
+misspelled key, a malformed `installs` entry or a nonsense architecture string is published.
+See [makecatalogs](makecatalogs#what-it-validates).
 
 ## See also
 

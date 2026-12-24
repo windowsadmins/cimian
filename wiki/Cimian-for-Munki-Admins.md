@@ -263,23 +263,15 @@ Conditions live only in a manifest's `conditional_items`.
 anywhere in the update engine. (`supersedes` in a `cimipkg` `build-info.yaml` is an
 unrelated MSI packaging key.)
 
-**Nested `conditional_items` are silently dropped.** The deployed manifest model has exactly
-five keys per conditional block — `condition` plus the four item lists — and a nested
-`conditional_items:` inside one is discarded when the file is parsed. Only the outer level
-applies. Flatten nested logic into combined `AND` expressions.
-
 **`managed_profiles` and `managed_apps` do nothing.** Names listed there are recorded and
 reported as externally managed, and no action of any kind is taken on them. See
 [Managed Profiles And Managed Apps](Managed-Profiles-And-Managed-Apps).
 
-**`makecatalogs` validates almost nothing.** A pkgsinfo with no `name` or no `version`
-parses and is published. Duplicate name-and-version pairs within one catalog are not
-detected. `installs` entries, architecture strings, `restart_action` spellings and version
-strings are not checked. Deserialization is the only schema gate, and because unknown keys
-are ignored rather than rejected, a misspelled key is not an error — it is simply dropped.
-The corollary is that a key is only real if it survives the authoring tool, `makecatalogs`
-and the client. `installer.arguments`, `identifier` and the top-level `installer_type:`
-scalar all fail that test today.
+**`makecatalogs` validates little.** It leaves out a pkgsinfo with no `name`, and warns about
+a missing `version` and about two items in one catalog that clients cannot tell apart. It does
+not check `installs` entries, architecture strings, `restart_action` spellings or version
+strings. A key it does not know is copied into the catalog with no warning, so a misspelled
+key looks like any other and does nothing on the client.
 
 **There is no icon importer.** Icons are copied into `icons/` by hand, or extracted by
 `cimiimport --extract-icon`, which is experimental, off by default, and supports only
@@ -296,10 +288,10 @@ run rather than blocking it forever. See [Preflight And Postflight Scripts](Pref
 
 **`managedsoftwareupdate --quiet` is parsed and never read.** It suppresses nothing.
 
-**`manifestutil` has a narrow model.** It knows only `name`, `catalogs`,
-`included_manifests` and the four package sections. Round-tripping a manifest through it
-drops `conditional_items`, `featured_items`, `default_installs`, `managed_profiles` and
-`managed_apps`.
+**`manifestutil` edits only the package sections.** It adds to and removes from the four
+package lists, and keeps every other key when it saves. `conditional_items`,
+`featured_items`, `default_installs`, `managed_profiles` and `managed_apps` are edited by
+hand.
 
 **Managed Software Center is not fully wired.** `cimian://` deep links are implemented in
 the application but the protocol is not registered by any installer, so they do not work in

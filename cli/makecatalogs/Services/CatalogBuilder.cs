@@ -396,6 +396,65 @@ public class CatalogBuilder
     }
 
     /// <summary>
+    /// Drops every item with no name, which no manifest can refer to, and warns about it,
+    /// as Munki's makecatalogs does. An item with no version is kept with a warning.
+    /// </summary>
+    public List<PkgsInfo> CheckIdentity(List<PkgsInfo> items)
+    {
+        var named = new List<PkgsInfo>();
+        foreach (var pkg in items)
+        {
+            if (string.IsNullOrWhiteSpace(pkg.Name))
+            {
+                _warn($"{pkg.FilePath} is missing name key; it is NOT in the catalogs");
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(pkg.Version))
+                _warn($"{pkg.FilePath} is missing version key; clients cannot compare it with what is installed");
+
+            named.Add(pkg);
+        }
+
+        return named;
+    }
+
+    /// <summary>
+    /// Finds items a client cannot tell apart: same catalog, name and version, and nothing
+    /// that sends them to different computers (architecture, OS range or client version).
+    /// The client keeps only one of them, and which one depends on file order.
+    /// </summary>
+    public static List<string> FindDuplicates(Dictionary<string, List<PkgsInfo>> catalogs)
+    {
+        var warnings = new List<string>();
+        foreach (var (catalog, items) in catalogs)
+        {
+            // Every item is also in All, whichever catalogs it belongs to.
+            if (catalog.Equals("All", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var groups = items
+                .Distinct()
+                .Where(pkg => !string.IsNullOrWhiteSpace(pkg.Version))
+                .GroupBy(pkg => string.Join('\n',
+                    pkg.Name.Trim(),
+                    pkg.Version.Trim(),
+                    string.Join(',', (pkg.SupportedArchitectures ?? []).Select(a => a.Trim()).Order(StringComparer.OrdinalIgnoreCase)),
+                    pkg.MinOSVersion,
+                    pkg.MaxOSVersion,
+                    pkg.MinCimianVersion), StringComparer.OrdinalIgnoreCase);
+
+            foreach (var group in groups.Where(g => g.Count() > 1))
+            {
+                var first = group.First();
+                warnings.Add($"{first.Name} {first.Version} is in catalog {catalog} {group.Count()} times; clients use only one: {string.Join(", ", group.Select(pkg => pkg.FilePath))}");
+            }
+        }
+
+        return warnings;
+    }
+
+    /// <summary>
     /// Builds catalog dictionaries from package info items
     /// Always includes "All" catalog containing all items
     /// </summary>
@@ -547,7 +606,7 @@ public class CatalogBuilder
         try
         {
             // Scan repo
-            var items = ScanRepo(repoPath);
+            var items = CheckIdentity(ScanRepo(repoPath));
 
             // Verify payloads
             List<string> warnings = new();
@@ -563,6 +622,7 @@ public class CatalogBuilder
 
             // Build catalogs
             var catalogs = BuildCatalogs(items, silent);
+            warnings.AddRange(FindDuplicates(catalogs));
 
             // Write catalogs
             WriteCatalogs(repoPath, catalogs, silent);

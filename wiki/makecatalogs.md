@@ -118,14 +118,23 @@ catalog containing an item whose installer is missing from the repo is a normal,
 successful `makecatalogs` run. Read the output; do not rely on the exit code to
 catch a missing payload.
 
+### Name, version and duplicates
+
+These print a warning and do not affect the exit code:
+
+- **No `name`.** The item is left out of every catalog, because no manifest can refer to
+  it: `<pkgsinfo path> is missing name key; it is NOT in the catalogs`.
+- **No `version`.** The item is published, but clients cannot compare it with what is
+  installed.
+- **Duplicates.** Two items in the same catalog have the same `name` and `version`, and the
+  same `supported_architectures`, `minimum_os_version`, `maximum_os_version` and
+  `minimum_cimian_version`. A client keeps only one of them. The warning names every file.
+  Items that share only `All.yaml` are not reported.
+
 ### What is never checked
 
-- **Duplicate `name` + `version`.** Two pkgsinfo files declaring the same name and
-  version are both written into the catalog. There is no warning and no
-  de-duplication. Which one a client acts on is not defined by `makecatalogs`.
-- **Missing required keys.** A pkgsinfo with no `name` or no `version` still
-  produces a catalog item, with an empty string in that field.
-- **Unknown keys.** See below — they are dropped without a message.
+- **Unknown keys.** They are copied into the catalog as they are, with no warning, so a
+  misspelled key looks like any other.
 - **Catalog names.** A `catalogs:` entry that no manifest references simply
   creates a catalog file nobody downloads.
 - **Icons, categories, `requires` targets, `update_for` targets.** None are
@@ -191,20 +200,14 @@ Because the hash covers the entire item, any edit that reaches the catalog —
 including a description-only change — clears suppression. See
 [Install Loop Prevention](Install-Loop-Prevention).
 
-## Unknown and newer keys are dropped
+## Unknown and newer keys are carried
 
-`makecatalogs` deserializes each pkgsinfo into a fixed set of fields and
-re-serializes that model into the catalog. Any key it does not know is discarded
-silently: no warning, no entry in the catalog, and therefore **no effect on any
-client**. The `_metadata` block that some tools write into pkgsinfo is dropped the
-same way.
+`makecatalogs` copies a key it does not know into the catalog as it is, at any depth, with no
+warning. A key that only a newer client understands therefore works before `makecatalogs`
+learns about it. A misspelled key is carried too, and does nothing on any client. Admin
+`notes` and top-level keys that start with an underscore, such as `_metadata`, stay out.
 
-This matters because a pkgsinfo key that a newer client understands does nothing
-at all until `makecatalogs` also knows how to carry it. If you add a key and
-clients ignore it, open `<repo>\catalogs\All.yaml` and check whether the key is
-actually there before assuming a client bug.
-
-The keys carried into the catalog today are:
+The keys `makecatalogs` knows today are:
 
 `name`, `display_name`, `identifier`, `version`, `description`, `catalogs`,
 `category`, `developer`, `icon_name`, `requires`, `update_for`, `installs`,
@@ -278,7 +281,7 @@ from its `catalogs:` list, so the file was removed as stale. Any manifest still
 naming that catalog now resolves nothing.
 
 **The change did not reach clients.** Either `makecatalogs` was not run, the
-catalogs were not published to the served repo, or the key was dropped as unknown.
+catalogs were not published to the served repo, or the key is misspelled and the client ignores it.
 Check `<repo>\catalogs\All.yaml` first — it is the ground truth for what
 `makecatalogs` produced.
 
@@ -290,10 +293,9 @@ where the file sits on disk.
 
 - Only `.yaml` and `.yml` files under `pkgsinfo\` are read, and dotfiles and dot
   folders are skipped.
-- Duplicate `name` + `version` pairs are never detected.
-- Payload, hash and size failures do not affect the exit code, so an automated
-  run passes with missing installers.
-- Unknown keys are dropped without a warning.
+- Payload, hash and size failures, a missing `name` or `version`, and duplicates do not
+  affect the exit code, so an automated run passes with them.
+- Unknown keys are copied into the catalog without a warning.
 - `--hash_check` reads every payload in the repo in full; on a large repo
   this reads the whole `pkgs\` tree.
 

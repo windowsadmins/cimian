@@ -43,6 +43,49 @@ public class CatalogBuilderTests : IDisposable
         }
     }
 
+    [Fact]
+    public void Run_LeavesOutAnItemWithNoName_AndKeepsOneWithNoVersion()
+    {
+        CreatePkgInfo("noname.yaml", "version: 1.0\ncatalogs: [Testing]\n");
+        CreatePkgInfo("noversion.yaml", "name: NoVersion\ncatalogs: [Testing]\n");
+
+        Assert.Equal(0, _builder.Run(_tempDir, silent: true));
+
+        var catalog = File.ReadAllText(Path.Combine(_tempDir, "catalogs", "Testing.yaml"));
+        Assert.Contains("NoVersion", catalog);
+        Assert.Single(_warnings, w => w.Contains("noname.yaml") && w.Contains("missing name"));
+        Assert.Single(_warnings, w => w.Contains("noversion.yaml") && w.Contains("missing version"));
+        Assert.Equal(1, catalog.Split("- name:").Length - 1);
+    }
+
+    [Fact]
+    public void Run_WarnsAboutTwoItemsAClientCannotTellApart()
+    {
+        CreatePkgInfo("a.yaml", "name: App\nversion: 1.0\ncatalogs: [Testing, Production]\n");
+        CreatePkgInfo("b.yaml", "name: app\nversion: 1.0\ncatalogs: [Testing]\n");
+
+        Assert.Equal(0, _builder.Run(_tempDir, silent: true));
+
+        var warning = Assert.Single(_warnings, w => w.Contains("2 times"));
+        Assert.Contains("catalog Testing", warning);
+        Assert.Contains("a.yaml", warning);
+        Assert.Contains("b.yaml", warning);
+    }
+
+    [Theory]
+    [InlineData("version: 1.1")]
+    [InlineData("version: 1.0\nsupported_architectures: [arm64]")]
+    [InlineData("version: 1.0\nminimum_os_version: 10.0.22000")]
+    public void Run_AllowsItemsMeantForDifferentComputers(string second)
+    {
+        CreatePkgInfo("a.yaml", "name: App\nversion: 1.0\ncatalogs: [Testing]\n");
+        CreatePkgInfo("b.yaml", $"name: App\n{second}\ncatalogs: [Testing]\n");
+
+        _builder.Run(_tempDir, silent: true);
+
+        Assert.DoesNotContain(_warnings, w => w.Contains("times"));
+    }
+
     private void CreatePkgInfo(string relativePath, string yaml)
     {
         var fullPath = Path.Combine(_tempDir, "pkgsinfo", relativePath);

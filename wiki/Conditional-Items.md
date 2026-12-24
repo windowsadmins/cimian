@@ -31,9 +31,10 @@ conditional_items:
       - ExampleUtility
 ```
 
-Only those four lists are available inside a conditional block. `default_installs`,
-`featured_items`, `catalogs` and `included_manifests` are manifest-level keys and have no
-effect inside one — they are silently dropped.
+Those four lists, and a [nested `conditional_items`](#nested-conditional_items), are all a
+conditional block can hold. `default_installs`, `featured_items`, `catalogs` and
+`included_manifests` are manifest-level keys and have no effect inside one — they are
+silently dropped.
 
 Items produced by a matched conditional are ordinary manifest items. They are attributed
 to the manifest that contained the conditional, and they take part in the same
@@ -300,14 +301,10 @@ conditional_items:
       - ExampleApp
 ```
 
-### Nested `conditional_items` are silently dropped
+### Nested `conditional_items`
 
-A conditional block cannot contain another conditional block. The deployed manifest model
-has five keys and `conditional_items` is not one of them, so a nested block is discarded
-when the manifest is parsed. There is no warning: the outer block's own item lists apply,
-and everything nested under it disappears.
-
-This does **not** deploy `ExampleDevTools`:
+A conditional block can contain another. The inner block is evaluated only when the outer
+one matches, so this deploys `ExampleDevTools` to `WS-` computers in the `CORP` domain:
 
 ```yaml
 conditional_items:
@@ -320,8 +317,7 @@ conditional_items:
           - ExampleDevTools
 ```
 
-Flatten the hierarchy into one `AND` expression per leaf. Each level of nesting becomes
-another conjunct:
+The same logic can be written flat, with each level of nesting as another conjunct:
 
 ```yaml
 conditional_items:
@@ -333,8 +329,8 @@ conditional_items:
       - ExampleDevTools
 ```
 
-The flattened form is more verbose but it is also honest about what is evaluated, and it
-lets you reorder or delete a branch without disturbing its siblings.
+The flat form is more verbose, but you can reorder or delete a branch without disturbing
+its siblings.
 
 ## Testing a condition
 

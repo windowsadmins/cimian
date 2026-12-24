@@ -54,11 +54,10 @@ a misspelled key is not an error, it simply has no effect.
 
 Item lists are lists of package names, matched case-insensitively against the catalog.
 
-A note on tooling: `manifestutil` understands only `name`, `catalogs`,
-`included_manifests`, `managed_installs`, `managed_uninstalls`, `managed_updates` and
-`optional_installs`. Round-tripping a manifest through it drops `conditional_items`,
-`featured_items`, `default_installs`, `managed_profiles` and `managed_apps`. Edit
-manifests that use those keys by hand or with your own tooling.
+A note on tooling: `manifestutil` edits only the four package sections, and reads `name`,
+`catalogs` and `included_manifests`. It keeps every other key as it was when it saves a
+manifest. Edit `conditional_items`, `featured_items`, `default_installs`,
+`managed_profiles` and `managed_apps` by hand or with your own tooling.
 
 ## Included manifests
 
