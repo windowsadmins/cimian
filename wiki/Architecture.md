@@ -119,7 +119,7 @@ The dependency direction is strictly one way: `Core` depends on nothing of Cimia
   tool you are editing rather than introducing a third.
 
 `Cimian.Infrastructure` still lists Polly as a package reference, but no source file
-uses it. Cimian has no cloud storage SDK and no proxy configuration; the client
+uses it. Cimian has no cloud storage SDK and no proxy setting; the client
 fetches from the repository over HTTP or HTTPS.
 
 ## How the pieces talk at runtime

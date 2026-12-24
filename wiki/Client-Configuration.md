@@ -173,9 +173,27 @@ warning that gives its position but not its value. The headers go on every
 request, including to a payload host named by an absolute `installer.location`.
 `--show-config` prints the header names with their values masked.
 
-Cimian does not implement proxy configuration, Windows Integrated authentication
-(NTLM, Negotiate or Kerberos), or shared-access-signature tokens. Requests use
-whatever proxy behaviour the .NET HTTP stack applies by default.
+Cimian does not implement Windows Integrated authentication (NTLM, Negotiate or
+Kerberos) or shared-access-signature tokens.
+
+#### Proxy
+
+There is no proxy key in `Config.yaml`. Every request uses .NET's default proxy:
+
+1. The environment variables `HTTPS_PROXY`, `HTTP_PROXY` and `ALL_PROXY`, with the hosts
+   that need no proxy in `NO_PROXY`, separated by commas.
+2. Without those, the Windows proxy settings of the account the client runs as.
+
+Scheduled runs use the SYSTEM account, so a proxy that a user sets in Windows Settings does
+not apply to them. Set the variables for the whole computer instead, then restart it so that
+services see them:
+
+```
+[Environment]::SetEnvironmentVariable('HTTPS_PROXY', 'http://proxy.example.com:3128', 'Machine')
+[Environment]::SetEnvironmentVariable('NO_PROXY', 'cache.example.com', 'Machine')
+```
+
+Other software on the computer reads the same variables.
 
 ### Repository authoring keys
 
