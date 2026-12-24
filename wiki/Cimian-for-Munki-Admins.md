@@ -299,6 +299,23 @@ Log Out Now buttons on toast notifications do nothing.
 **There is no proxy configuration.** The client sets no proxy of its own, and no proxy
 configuration key is read.
 
+## Worth porting back to Munki
+
+What Cimian has that Munki could use. Each row was checked against the code of both projects
+(Munki `main` on 2026-12-24). Effort is a guess: small is one function, medium is one new
+component, large touches the whole run.
+
+| Cimian feature | Where it lives | Munki today | Effort |
+|---|---|---|---|
+| [LoopGuard](Install-Loop-Prevention): stops reinstalling a package that never reports as installed, and tries again when its pkgsinfo changes | `shared/core/Services/LoopGuard.cs`; `loop_fingerprint` in `makecatalogs` | Reinstalls it on every run | Medium |
+| [Session logs](Logging): one folder per run, with `events.jsonl` and `session.json` for reporting tools | `shared/core/Services/SessionLogger.cs` | One text log for all runs, plus a report plist per run | Medium |
+| `install_window`: hours and weekdays when a package may install, ignored once `force_install_after_date` has passed | `managedsoftwareupdate` | No such key | Medium |
+| [Provisioning mode](Supported-pkgsinfo-Keys): ignores `install_window` until a new device has everything in its manifest | `shared/core/Services/ProvisioningMode.cs` | Not needed until `install_window` exists | Small |
+| Installer timeout: stops an installer that hangs, with a limit per package or for the device | `InstallerTimeout`; `RunProcessWithTimeoutAsync` in `InstallerService.cs` | External scripts such as preflight have a timeout. Packages and their `preinstall_script` and `postinstall_script` do not | Medium |
+| Manifest fallback only on a 404: a server error stops the run instead of moving the device to `site_default` | `ManifestService.cs` | With no `ClientIdentifier` set, any error moves on to the next name | Small |
+| Headers over HTTPS only: `AdditionalHttpHeadersHttpsOnly` keeps the repository password out of plain HTTP requests | `HttpsOnlyHeadersHandler.cs` | Sends `AdditionalHttpHeaders` to any URL | Small |
+| Duplicate check: warns about two items in one catalog that a client cannot tell apart | `cli/makecatalogs/Services/CatalogBuilder.cs` | `makecatalogs` does not check | Small |
+
 ## Porting a repo: the short version
 
 1. Convert pkginfo plists to YAML, dropping `receipts`, `uninstall_method`,
