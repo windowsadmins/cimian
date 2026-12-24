@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Cimian.Core.Services;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 
@@ -270,7 +271,9 @@ public class PkgInfoAnalyzer : IPkgInfoAnalyzer
         if (pkgInfoName.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) ||
             pkgInfoName.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
         {
-            return YamlValues.ParseYamlMapping(data);
+            // With variables replaced: an installer.location that uses one would otherwise
+            // match no payload, and the payload would look unused.
+            return YamlValues.ParseYamlMapping(PkgsInfoVariables.CreateParser(data));
         }
 
         return JsonConvert.DeserializeObject<Dictionary<string, object>>(data)
