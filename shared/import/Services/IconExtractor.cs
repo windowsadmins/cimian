@@ -20,14 +20,22 @@ namespace Cimian.CLI.Cimiimport.Services;
 [SupportedOSPlatform("windows")]
 public class IconExtractor
 {
-    private const long MaxExecutableBytes = 256L * 1024 * 1024;
+    private const long DefaultMaxExecutableBytes = 256L * 1024 * 1024;
     private const long MaxNestedPackageBytes = 512L * 1024 * 1024;
-    private const long MaxCabinetBytes = 2L * 1024 * 1024 * 1024;
     private const int MaxManifestBytes = 4 * 1024 * 1024;
     private const int MaxExecutablesTried = 5;
 
     private static readonly string[] SupportedExtensions =
         [".exe", ".msi", ".msix", ".appx", ".msixbundle", ".appxbundle", ".nupkg", ".pkg"];
+
+    // The limits on what one MSI may make this write and run. Settable for tests.
+    internal long MaxExecutableBytes { get; init; } = DefaultMaxExecutableBytes;
+    internal long MaxCabinetBytesTotal { get; init; } = 2L * 1024 * 1024 * 1024;
+    internal int MaxCabinets { get; init; } = 32;
+    internal TimeSpan ExpandDeadline { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>How many cabinets the last MSI had written out.</summary>
+    internal int CabinetsWritten { get; private set; }
 
     /// <summary>Whether icons can be read from a file with this name.</summary>
     public static bool IsSupported(string path) =>
@@ -102,7 +110,7 @@ public class IconExtractor
 
     // MSI: the icon Add/Remove Programs shows, then any other entry of the Icon table, then
     // the icon of the largest program in the embedded cabinets.
-    private static byte[]? FromMsi(string path)
+    private byte[]? FromMsi(string path)
     {
         using var database = MsiDatabase.OpenReadOnly(path);
         var temp = Directory.CreateTempSubdirectory("cimian-icon-");
@@ -153,7 +161,7 @@ public class IconExtractor
         return null;
     }
 
-    private static byte[]? FromCabinets(MsiDatabase database, string temp)
+    private byte[]? FromCabinets(MsiDatabase database, string temp)
     {
         if (!database.TableExists("File") || !database.TableExists("Media"))
             return null;
@@ -169,6 +177,7 @@ public class IconExtractor
                     var size = record.GetInteger(3);
                     // FileName is "short|long" when the two differ.
                     var name = record.GetString(2).Split('|')[^1];
+                    // The declared size only orders the list; the limit is enforced on the cabinet.
                     if (Regex.IsMatch(key, @"^[A-Za-z_][A-Za-z0-9_.]*$") && size is > 0 && size <= MaxExecutableBytes
                         && IsApplication(name))
                     {
@@ -180,10 +189,11 @@ public class IconExtractor
         if (programs.Count == 0)
             return null;
 
-        var cabinets = new List<string>();
+        // A cabinet listed more than once is read once.
+        var cabinets = new HashSet<string>(StringComparer.Ordinal);
         using (var view = database.OpenView("SELECT `Cabinet` FROM `Media`"))
         {
-            while (view.Fetch() is { } record)
+            while (cabinets.Count < MaxCabinets && view.Fetch() is { } record)
             {
                 using (record)
                 {
@@ -196,27 +206,47 @@ public class IconExtractor
         }
 
         var cabinetFiles = new List<string>();
+        var budget = MaxCabinetBytesTotal;
+        CabinetsWritten = 0;
         foreach (var cabinet in cabinets)
         {
             using var view = database.OpenView("SELECT `Data` FROM `_Streams` WHERE `Name` = ?", cabinet);
             using var record = view.Fetch();
             var file = Path.Combine(temp, $"{cabinetFiles.Count}.cab");
-            if (record != null && record.SaveStream(1, file, MaxCabinetBytes))
-                cabinetFiles.Add(file);
+            if (record == null || !record.SaveStream(1, file, budget))
+                continue;
+
+            budget -= new FileInfo(file).Length;
+            cabinetFiles.Add(file);
+            CabinetsWritten++;
         }
 
+        var clock = Stopwatch.StartNew();
         foreach (var (key, _) in programs.OrderByDescending(p => p.Size).Take(MaxExecutablesTried))
         {
             foreach (var cabinet in cabinetFiles)
             {
-                var output = Directory.CreateDirectory(Path.Combine(temp, Guid.NewGuid().ToString("N"))).FullName;
-                Expand(cabinet, key, output);
-                var extracted = Path.Combine(output, key);
-                if (!File.Exists(extracted))
+                // What the cabinet itself says it will write, before anything is written.
+                var size = CabinetReader.EntrySize(cabinet, key);
+                if (size == null)
                     continue;
+                if (size > MaxExecutableBytes || clock.Elapsed >= ExpandDeadline)
+                    break;
 
-                if (FromExecutableFile(extracted) is { } png)
-                    return png;
+                var output = Directory.CreateDirectory(Path.Combine(temp, Guid.NewGuid().ToString("N")));
+                try
+                {
+                    var extracted = Path.Combine(output.FullName, key);
+                    if (Expand(cabinet, key, output, ExpandDeadline - clock.Elapsed) && File.Exists(extracted)
+                        && FromExecutableFile(extracted) is { } png)
+                    {
+                        return png;
+                    }
+                }
+                finally
+                {
+                    output.Delete(recursive: true);
+                }
                 break;
             }
         }
@@ -225,7 +255,8 @@ public class IconExtractor
 
     // expand.exe ships with Windows. -F: limits it to the one entry named, and -R keeps that
     // name even when the cabinet holds a single file.
-    private static void Expand(string cabinet, string entry, string destination)
+    // False when it was stopped: past the deadline, or writing more than the size limit.
+    private bool Expand(string cabinet, string entry, DirectoryInfo destination, TimeSpan timeLeft)
     {
         var startInfo = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "expand.exe"))
         {
@@ -237,18 +268,28 @@ public class IconExtractor
         startInfo.ArgumentList.Add("-R");
         startInfo.ArgumentList.Add(cabinet);
         startInfo.ArgumentList.Add($"-F:{entry}");
-        startInfo.ArgumentList.Add(destination);
+        startInfo.ArgumentList.Add(destination.FullName);
 
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start expand.exe");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(TimeSpan.FromMinutes(5)))
+        var clock = Stopwatch.StartNew();
+        var completed = true;
+        while (!process.WaitForExit(TimeSpan.FromMilliseconds(100)))
         {
+            if (clock.Elapsed < timeLeft && Written(destination) <= MaxExecutableBytes)
+                continue;
+
             process.Kill(entireProcessTree: true);
             process.WaitForExit();
+            completed = false;
         }
         Task.WaitAll(output, error);
+        return completed && Written(destination) <= MaxExecutableBytes;
     }
+
+    private static long Written(DirectoryInfo folder) =>
+        folder.EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
 
     private static bool IsApplication(string fileName) =>
         fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
@@ -264,7 +305,7 @@ public class IconExtractor
 
     // NUPKG and PKG: the icon the nuspec declares, then an icon file, then the icon of the
     // largest program in the payload.
-    private static byte[]? FromPackage(ZipArchive archive)
+    private byte[]? FromPackage(ZipArchive archive)
     {
         var nuspec = archive.Entries.FirstOrDefault(e =>
             !e.FullName.Contains('/') && e.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));

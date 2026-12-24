@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Drawing;
 using Cimian.CLI.Cimiimport.Services;
@@ -94,6 +95,65 @@ public sealed class IconImporterTests : IDisposable
     [Fact]
     public void Msi_WithoutIconTable_UsesTheProgramInItsCabinet()
     {
+        CabinetMsi(MakeCabinet());
+
+        AssertColor(Color.Blue, _extractor.ExtractPng(Pkg("a.msi")));
+    }
+
+    [Fact]
+    public void Msi_LimitAppliesToWhatTheCabinetWrites_NotToTheDeclaredSize()
+    {
+        var cabinet = MakeCabinet();
+        var real = new FileInfo(Path.Combine(_repo, "fil_app")).Length;
+        CabinetMsi(cabinet, declaredSize: 1);
+
+        Assert.Null(new IconExtractor { MaxExecutableBytes = real - 1 }.ExtractPng(Pkg("a.msi")));
+        AssertColor(Color.Blue, new IconExtractor { MaxExecutableBytes = real }.ExtractPng(Pkg("a.msi")));
+    }
+
+    [Fact]
+    public void Msi_CabinetHeaderDeclaringTooMuchIsNotExpanded()
+    {
+        var cabinet = MakeCabinet();
+        var bytes = File.ReadAllBytes(cabinet);
+        var firstFile = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(16));
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(firstFile), 0x70000000);
+        File.WriteAllBytes(cabinet, bytes);
+        CabinetMsi(cabinet, declaredSize: 1);
+
+        Assert.Equal(0x70000000, CabinetReader.EntrySize(cabinet, "fil_app"));
+        Assert.Null(_extractor.ExtractPng(Pkg("a.msi")));
+    }
+
+    [Fact]
+    public void Msi_CabinetListedManyTimesIsReadOnce()
+    {
+        CabinetMsi(MakeCabinet(), mediaRows: Enumerable.Repeat("product.cab", 100).ToArray());
+
+        AssertColor(Color.Blue, _extractor.ExtractPng(Pkg("a.msi")));
+        Assert.Equal(1, _extractor.CabinetsWritten);
+    }
+
+    [Fact]
+    public void Msi_CabinetsShareOneByteBudgetAndACountLimit()
+    {
+        var cabinet = MakeCabinet();
+        var length = new FileInfo(cabinet).Length;
+        var names = Enumerable.Range(1, 10).Select(i => $"c{i}.cab").ToArray();
+        CabinetMsi(cabinet, mediaRows: names, streams: names);
+
+        var budgeted = new IconExtractor { MaxCabinetBytesTotal = length * 2 };
+        budgeted.ExtractPng(Pkg("a.msi"));
+        Assert.Equal(2, budgeted.CabinetsWritten);
+
+        var counted = new IconExtractor { MaxCabinets = 3 };
+        counted.ExtractPng(Pkg("a.msi"));
+        Assert.Equal(3, counted.CabinetsWritten);
+    }
+
+    // A cabinet holding one program, fil_app.
+    private string MakeCabinet()
+    {
         var program = Path.Combine(_repo, "fil_app");
         File.WriteAllBytes(program, Exe(48, Color.Blue));
         var cabinet = Path.Combine(_repo, "product.cab");
@@ -106,27 +166,31 @@ public sealed class IconImporterTests : IDisposable
         };
         makecab.ArgumentList.Add(program);
         makecab.ArgumentList.Add(cabinet);
-        using (var process = Process.Start(makecab)!)
-        {
-            process.StandardOutput.ReadToEnd();
-            process.WaitForExit();
-            Assert.Equal(0, process.ExitCode);
-        }
+        using var process = Process.Start(makecab)!;
+        process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+        return cabinet;
+    }
 
-        using (var database = new Database(Pkg("a.msi"), DatabaseOpenMode.CreateDirect))
+    private void CabinetMsi(string cabinet, long? declaredSize = null, string[]? mediaRows = null, string[]? streams = null)
+    {
+        using var database = new Database(Pkg("a.msi"), DatabaseOpenMode.CreateDirect);
+        database.Execute("CREATE TABLE `File` (`File` CHAR(72) NOT NULL, `FileName` CHAR(255) NOT NULL, `FileSize` LONG NOT NULL PRIMARY KEY `File`)");
+        var size = declaredSize ?? new FileInfo(Path.Combine(_repo, "fil_app")).Length;
+        database.Execute($"INSERT INTO `File` (`File`, `FileName`, `FileSize`) VALUES ('fil_app', 'APP~1.EXE|App.exe', {size})");
+        database.Execute("CREATE TABLE `Media` (`DiskId` SHORT NOT NULL, `Cabinet` CHAR(255) PRIMARY KEY `DiskId`)");
+        var disk = 1;
+        foreach (var name in mediaRows ?? ["product.cab"])
+            database.Execute($"INSERT INTO `Media` (`DiskId`, `Cabinet`) VALUES ({disk++}, '#{name}')");
+        foreach (var name in streams ?? ["product.cab"])
         {
-            database.Execute("CREATE TABLE `File` (`File` CHAR(72) NOT NULL, `FileName` CHAR(255) NOT NULL, `FileSize` LONG NOT NULL PRIMARY KEY `File`)");
-            database.Execute($"INSERT INTO `File` (`File`, `FileName`, `FileSize`) VALUES ('fil_app', 'APP~1.EXE|App.exe', {new FileInfo(program).Length})");
-            database.Execute("CREATE TABLE `Media` (`DiskId` SHORT NOT NULL, `Cabinet` CHAR(255) PRIMARY KEY `DiskId`)");
-            database.Execute("INSERT INTO `Media` (`DiskId`, `Cabinet`) VALUES (1, '#product.cab')");
             using var view = database.OpenView("INSERT INTO `_Streams` (`Name`, `Data`) VALUES (?, ?)");
             using var record = new WixToolset.Dtf.WindowsInstaller.Record(2);
-            record.SetString(1, "product.cab");
+            record.SetString(1, name);
             record.SetStream(2, cabinet);
             view.Execute(record);
         }
-
-        AssertColor(Color.Blue, _extractor.ExtractPng(Pkg("a.msi")));
     }
 
     [Fact]

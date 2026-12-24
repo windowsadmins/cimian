@@ -55,8 +55,9 @@ on later runs.
 ## Safety
 
 Installers are only read. None is run or installed. Archive entries are read into memory with
-a size limit, and only an MSI's cabinet is written to a private temporary folder, which is
-removed afterwards.
+a size limit. Only an MSI's cabinets, and the programs expanded from them, are written to a
+private temporary folder, which is removed afterwards. Both have size limits, and expanding
+has a time limit.
 
 ## See also
 
