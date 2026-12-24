@@ -167,6 +167,9 @@ public class PkgsInfo
     [YamlMember(Alias = "minimum_cimian_version")]
     public string? MinCimianVersion { get; set; }
 
+    [YamlMember(Alias = "installable_condition")]
+    public string? InstallableCondition { get; set; }
+
     [YamlMember(Alias = "installer")]
     public Installer? Installer { get; set; }
 

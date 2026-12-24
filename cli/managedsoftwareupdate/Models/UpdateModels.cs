@@ -533,6 +533,20 @@ public class CatalogItem
     [YamlMember(Alias = "minimum_cimian_version")]
     public string? MinimumCimianVersion { get; set; }
 
+    /// <summary>
+    /// A condition, written as in a manifest's conditional_items, that this computer has to
+    /// meet for the item to be installed.
+    /// </summary>
+    [YamlMember(Alias = "installable_condition")]
+    public string? InstallableCondition { get; set; }
+
+    /// <summary>
+    /// False when this computer does not meet <see cref="InstallableCondition"/>. Set by
+    /// CatalogService when it loads the catalogs.
+    /// </summary>
+    [YamlIgnore]
+    public bool InstallableConditionMet { get; set; } = true;
+
     [YamlMember(Alias = "check")]
     public CheckInfo Check { get; set; } = new();
 

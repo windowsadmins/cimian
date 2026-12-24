@@ -127,8 +127,8 @@ These print a warning and do not affect the exit code:
 - **No `version`.** The item is published, but clients cannot compare it with what is
   installed.
 - **Duplicates.** Two items in the same catalog have the same `name` and `version`, and the
-  same `supported_architectures`, `minimum_os_version`, `maximum_os_version` and
-  `minimum_cimian_version`. A client keeps only one of them. The warning names every file.
+  same `supported_architectures`, `minimum_os_version`, `maximum_os_version`,
+  `minimum_cimian_version` and `installable_condition`. A client keeps only one of them. The warning names every file.
   Items that share only `All.yaml` are not reported.
 
 ### What is never checked
@@ -213,7 +213,8 @@ The keys `makecatalogs` knows today are:
 `category`, `developer`, `icon_name`, `requires`, `update_for`, `installs`,
 `blocking_applications`, `supported_architectures`, `unattended_install`,
 `unattended_uninstall`, `unused_software_removal_info`, `minimum_os_version`,
-`maximum_os_version`, `minimum_cimian_version`, `installer`, `uninstaller`,
+`maximum_os_version`, `minimum_cimian_version`, `installable_condition`,
+`installer`, `uninstaller`,
 `preinstall_script`, `postinstall_script`, `preuninstall_script`,
 `postuninstall_script`, `installcheck_script`, `uninstallcheck_script`,
 `uninstallable`, `install_script`, `uninstall_script`, `version_script`,

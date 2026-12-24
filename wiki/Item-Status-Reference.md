@@ -98,10 +98,12 @@ install.
 |---|---|---|
 | `os_version_too_old`, `os_version_too_new` | The machine falls outside the item's `minimum_os_version` / `maximum_os_version` | Nothing, or widen the range |
 | `agent_version_too_old` | The running Cimian client is older than the item's `minimum_cimian_version` | Update the client — see [Updating-Cimian](Updating-Cimian) |
+| `installable_condition_not_met` | The machine does not meet the item's `installable_condition` | Nothing, or change the condition — see [Conditions on a package](Conditional-Items#conditions-on-a-package) |
 
 These codes are recorded on the item's `status_check` event, with status `skipped`. In
 `items.json` an ineligible item that is not installed reports as `Pending` with
-`not_installed`, and one that is already installed reports as `Installed`.
+`not_installed`, and one that is already installed reports as `Installed`. An item kept off the
+machine by its `installable_condition` is left out of `items.json` unless it is installed.
 
 An item whose `supported_architectures` excludes the machine is dropped when the catalogs
 load, so the client treats it as an item no catalog offers. See

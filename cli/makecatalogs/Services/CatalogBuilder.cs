@@ -427,7 +427,7 @@ public class CatalogBuilder
 
     /// <summary>
     /// Finds items a client cannot tell apart: same catalog, name and version, and nothing
-    /// that sends them to different computers (architecture, OS range or client version).
+    /// that sends them to different computers (architecture, OS range, client version or installable_condition).
     /// The client keeps only one of them, and which one depends on file order.
     /// </summary>
     public static List<string> FindDuplicates(Dictionary<string, List<PkgsInfo>> catalogs)
@@ -448,7 +448,8 @@ public class CatalogBuilder
                     string.Join(',', (pkg.SupportedArchitectures ?? []).Select(a => a.Trim()).Order(StringComparer.OrdinalIgnoreCase)),
                     pkg.MinOSVersion,
                     pkg.MaxOSVersion,
-                    pkg.MinCimianVersion), StringComparer.OrdinalIgnoreCase);
+                    pkg.MinCimianVersion,
+                    pkg.InstallableCondition?.Trim()), StringComparer.OrdinalIgnoreCase);
 
             foreach (var group in groups.Where(g => g.Count() > 1))
             {

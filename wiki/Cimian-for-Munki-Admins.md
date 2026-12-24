@@ -105,6 +105,11 @@ its deadline. This follows `processInstall` in Munki 7's `updatecheck/analyze.sw
 `OnDemand` is spelled in that exact PascalCase. It is the one key in the schema that is not
 snake_case, and the spelling is load-bearing — `on_demand:` is not recognised.
 
+`installable_condition` picks an item as Munki does: the highest version whose condition the
+computer meets. One thing differs: a dependency whose condition is not met is skipped and the
+item that requires it is still installed, where Munki does not install that item. See
+[Conditions on a package](Conditional-Items#conditions-on-a-package).
+
 Cimian adds keys Munki has no equivalent for: `minimum_cimian_version` (gate on the agent's
 own version), `install_window` (a per-item time-of-day and weekday window),
 `installer_timeout` (per-item, in **seconds**), `recurring` (re-run every session without
@@ -256,9 +261,6 @@ depends on it. Windows Update is not managed by Cimian.
 These are real gaps, not stylistic differences. Each one is something a Munki admin will
 reasonably expect and not get.
 
-**`installable_condition` does not exist.** There is no per-package condition key at all.
-Conditions live only in a manifest's `conditional_items`.
-
 **`supersedes` is not implemented in the client.** There is no supersession resolution
 anywhere in the update engine. (`supersedes` in a `cimipkg` `build-info.yaml` is an
 unrelated MSI packaging key.)
@@ -322,12 +324,11 @@ component, large touches the whole run.
 ## Porting a repo: the short version
 
 1. Convert pkginfo plists to YAML, dropping `receipts`, `uninstall_method`,
-   `installer_item_location`, `installer_item_hash`, `installer_item_size` and
-   `installable_condition`, and moving the payload details into the `installer:` block.
+   `installer_item_location`, `installer_item_hash` and `installer_item_size`, and moving the payload details into the `installer:` block.
 2. Replace macOS installer payloads with Windows ones and set `installer.type`.
 3. Rewrite `installs` entries to `file`, `directory`, `msi`, `msix` or `appx`.
 4. Translate scripts from bash to PowerShell. Exit-code contracts are unchanged.
-5. Rewrite conditions from NSPredicate into Cimian's grammar, and re-check every use of
+5. Rewrite conditions, `installable_condition` included, from NSPredicate into Cimian's grammar, and re-check every use of
    `LIKE` and `IN`.
 6. Rebuild catalogs and confirm each key you rely on actually appears in the generated
    catalog before you trust it.

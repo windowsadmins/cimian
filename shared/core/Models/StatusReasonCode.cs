@@ -129,6 +129,9 @@ public static class StatusReasonCode
     /// <summary>Running Cimian agent version is older than the package's minimum_cimian_version</summary>
     public const string AgentVersionTooOld = "agent_version_too_old";
 
+    /// <summary>This computer does not meet the package's installable_condition</summary>
+    public const string InstallableConditionNotMet = "installable_condition_not_met";
+
     /// <summary>force_install_after_date deadline has passed — item forced to install</summary>
     public const string ForceInstallDeadline = "force_install_deadline";
 
