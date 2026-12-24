@@ -1,6 +1,5 @@
 using Xunit;
 using Cimian.CLI.managedsoftwareupdate.Services;
-using Microsoft.Win32;
 
 namespace Cimian.Tests.Managedsoftwareupdate;
 
@@ -12,7 +11,6 @@ namespace Cimian.Tests.Managedsoftwareupdate;
 public class MissingConfigTests : IDisposable
 {
     private readonly string _dir;
-    private readonly string _policyKey = $@"Software\CimianTests\Policy-{Guid.NewGuid():N}";
 
     public MissingConfigTests()
     {
@@ -23,7 +21,6 @@ public class MissingConfigTests : IDisposable
     public void Dispose()
     {
         try { Directory.Delete(_dir, recursive: true); } catch { }
-        try { Registry.CurrentUser.DeleteSubKeyTree(_policyKey, throwOnMissingSubKey: false); } catch { }
     }
 
     [Fact]
@@ -32,7 +29,7 @@ public class MissingConfigTests : IDisposable
         var path = Path.Combine(_dir, "Config.yaml");
 
         var ex = Assert.Throws<ConfigurationRefusedException>(
-            () => new ConfigurationService(_policyKey, Registry.CurrentUser).LoadConfig(path, requireTrusted: true));
+            () => new ConfigurationService(() => null, () => null).LoadConfig(path, requireTrusted: true));
         Assert.Contains("built-in defaults", ex.Message);
         Assert.Contains("quarantine", ex.Message);
     }
@@ -40,14 +37,14 @@ public class MissingConfigTests : IDisposable
     [Fact]
     public void MissingConfig_UnderManagedInstalls_WithPolicyRepository_RunsOnPolicy()
     {
-        using (var key = Registry.CurrentUser.CreateSubKey(_policyKey))
+        var policy = new Dictionary<string, object>
         {
-            key.SetValue("SoftwareRepoURL", "https://policy.example.org/repo");
-            key.SetValue("ClientIdentifier", "PolicyClient");
-        }
+            ["SoftwareRepoURL"] = "https://policy.example.org/repo",
+            ["ClientIdentifier"] = "PolicyClient",
+        };
         var path = Path.Combine(_dir, "Config.yaml");
 
-        var config = new ConfigurationService(_policyKey, Registry.CurrentUser).LoadConfig(path, requireTrusted: true);
+        var config = new ConfigurationService(() => policy, () => null).LoadConfig(path, requireTrusted: true);
 
         Assert.Equal("https://policy.example.org/repo", config.SoftwareRepoURL);
         Assert.Equal("PolicyClient", config.ClientIdentifier);
@@ -56,14 +53,27 @@ public class MissingConfigTests : IDisposable
     [Fact]
     public void MissingConfig_UnderManagedInstalls_WithBlankPolicyRepository_StopsTheRun()
     {
-        using (var key = Registry.CurrentUser.CreateSubKey(_policyKey))
-        {
-            key.SetValue("SoftwareRepoURL", "   ");
-        }
+        var policy = new Dictionary<string, object> { ["SoftwareRepoURL"] = "   " };
         var path = Path.Combine(_dir, "Config.yaml");
 
         Assert.Throws<ConfigurationRefusedException>(
-            () => new ConfigurationService(_policyKey, Registry.CurrentUser).LoadConfig(path, requireTrusted: true));
+            () => new ConfigurationService(() => policy, () => null).LoadConfig(path, requireTrusted: true));
+    }
+
+    [Fact]
+    public void MissingConfig_UnderManagedInstalls_WithMachineSettingsRepository_RunsAndConstrainsTheCache()
+    {
+        var settings = new Dictionary<string, object>
+        {
+            ["SoftwareRepoURL"] = "https://settings.example.org/repo",
+            ["CachePath"] = _dir,
+        };
+
+        var config = new ConfigurationService(() => null, () => settings)
+            .LoadConfig(Path.Combine(_dir, "Config.yaml"), requireTrusted: true);
+
+        Assert.Equal("https://settings.example.org/repo", config.SoftwareRepoURL);
+        Assert.Equal(Cimian.Core.CimianPaths.CacheDir, config.CachePath);
     }
 
     [Fact]

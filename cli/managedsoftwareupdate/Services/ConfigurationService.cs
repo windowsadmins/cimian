@@ -14,30 +14,36 @@ public class ConfigurationService
 {
     private readonly IDeserializer _deserializer;
     private readonly ISerializer _serializer;
-    private readonly string? _policyRegistryPath;
-    private readonly Microsoft.Win32.RegistryKey _policyHive;
+    private readonly Func<IReadOnlyDictionary<string, object>?> _readPolicy;
+    private readonly Func<IReadOnlyDictionary<string, object>?> _readMachineSettings;
 
-    public ConfigurationService() : this(PolicyRegistryPath)
+    private static readonly Func<IReadOnlyDictionary<string, object>?> NoValues = () => null;
+
+    public ConfigurationService() : this(SettingsLayers.PolicyRegistryPath)
     {
     }
 
     /// <summary>
-    /// Reads policy overrides from <paramref name="policyRegistryPath"/> under HKLM,
-    /// or skips them when it is null, so tests do not pick up the machine's policy.
+    /// Reads policy from <paramref name="policyRegistryPath"/> under HKLM, and the machine
+    /// settings key, or skips both when it is null, so tests do not pick up this computer's.
     /// </summary>
     internal ConfigurationService(string? policyRegistryPath)
-        : this(policyRegistryPath, Microsoft.Win32.Registry.LocalMachine)
+        : this(
+            policyRegistryPath is null ? NoValues : () => SettingsLayers.ReadMachineKey(policyRegistryPath),
+            policyRegistryPath is null ? NoValues : () => SettingsLayers.ReadMachineKey(SettingsLayers.MachineSettingsRegistryPath))
     {
     }
 
     /// <summary>
-    /// Reads policy overrides from <paramref name="policyRegistryPath"/> under
-    /// <paramref name="policyHive"/>, so tests can supply policy without writing HKLM.
+    /// Takes the policy and machine settings layers as readers, so tests can supply them
+    /// without writing HKLM.
     /// </summary>
-    internal ConfigurationService(string? policyRegistryPath, Microsoft.Win32.RegistryKey policyHive)
+    internal ConfigurationService(
+        Func<IReadOnlyDictionary<string, object>?> readPolicy,
+        Func<IReadOnlyDictionary<string, object>?> readMachineSettings)
     {
-        _policyRegistryPath = policyRegistryPath;
-        _policyHive = policyHive;
+        _readPolicy = readPolicy;
+        _readMachineSettings = readMachineSettings;
         _deserializer = new DeserializerBuilder()
             .WithNamingConvention(PascalCaseNamingConvention.Instance)
             .WithTypeConverter(new HeaderListConverter())
@@ -52,6 +58,14 @@ public class ConfigurationService
     }
 
     /// <summary>
+    /// Where each setting set by a registry layer in the last load came from:
+    /// <see cref="SettingsLayers.PolicySource"/> or <see cref="SettingsLayers.MachineSettingsSource"/>.
+    /// A setting that is absent took its value from Config.yaml or the default.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> LastLoadSources { get; private set; } =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Loads configuration from the default path
     /// </summary>
     public CimianConfig LoadConfig()
@@ -60,83 +74,71 @@ public class ConfigurationService
     }
 
     /// <summary>
-    /// MDM policy overrides delivered by the CimianPrefs Intune profile
-    /// (ADMX-ingested Policy CSP writing to HKLM\SOFTWARE\Policies\Cimian).
-    /// Policy wins over Config.yaml so fleet-wide settings can ship as an
-    /// Intune configuration profile instead of per-device file edits.
+    /// Applies the machine settings key and then policy over <paramref name="config"/>, so
+    /// policy wins. Fleet-wide settings can ship as an MDM configuration profile instead
+    /// of per-device file edits.
     /// </summary>
-    private const string PolicyRegistryPath = @"SOFTWARE\Policies\Cimian";
-
-    private CimianConfig ApplyPolicyOverrides(CimianConfig config)
+    private CimianConfig ApplyRegistryLayers(CimianConfig config)
     {
-        if (_policyRegistryPath is null)
+        var sources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (source, read) in new[]
+                 {
+                     (SettingsLayers.MachineSettingsSource, _readMachineSettings),
+                     (SettingsLayers.PolicySource, _readPolicy)
+                 })
         {
-            return config;
-        }
-
-        try
-        {
-            using var key = _policyHive.OpenSubKey(_policyRegistryPath, false);
-            if (key == null)
+            var applied = SettingsLayers.Apply(config, read(), source, ValidateSetting, ConsoleLogger.Warn);
+            foreach (var name in applied)
             {
-                return config;
-            }
-
-            if (key.GetValue("SoftwareRepoURL") is string repoUrl && !string.IsNullOrWhiteSpace(repoUrl))
-            {
-                config.SoftwareRepoURL = repoUrl.Trim();
-            }
-
-            if (key.GetValue("ClientIdentifier") is string clientId && !string.IsNullOrWhiteSpace(clientId))
-            {
-                config.ClientIdentifier = clientId.Trim();
-            }
-
-            // ADMX decimal elements arrive as REG_DWORD; the Policy CSP has also
-            // been observed delivering numerics as strings, so accept both.
-            var timeoutRaw = key.GetValue("InstallerTimeout");
-            var timeout = timeoutRaw switch
-            {
-                int i => i,
-                string s when int.TryParse(s, out var parsed) => parsed,
-                _ => 0
-            };
-            if (timeout >= 60)
-            {
-                config.InstallerTimeout = timeout;
-            }
-
-            // Cache retention is the only lever against superseded multi-gigabyte
-            // payloads filling small system drives; let policy set it fleet-wide.
-            var retentionRaw = key.GetValue("CacheRetentionDays");
-            var retention = retentionRaw switch
-            {
-                int i => i,
-                string s when int.TryParse(s, out var parsed) => parsed,
-                _ => int.MinValue
-            };
-            if (retention != int.MinValue && retention >= 0)
-            {
-                config.CacheRetentionDays = retention;
+                sources[name] = source;
             }
         }
-        catch (Exception ex)
-        {
-            ConsoleLogger.Debug($"Policy override read failed (using Config.yaml values): {ex.Message}");
-        }
-
+        LastLoadSources = sources;
         return config;
     }
 
     /// <summary>
-    /// Loads configuration from a specific path
+    /// Applies -v/-vvv for this run. A command-line flag outranks every other source, so
+    /// this runs after <see cref="LoadConfig(string)"/> and again after any reload.
+    /// </summary>
+    public static void ApplyCommandLineVerbosity(CimianConfig config, int verbosity)
+    {
+        if (verbosity >= 1)
+        {
+            config.Verbose = true;
+            config.LogLevel = "INFO";
+        }
+
+        if (verbosity >= 3)
+        {
+            config.Debug = true;
+            config.LogLevel = "DEBUG";
+        }
+    }
+
+    /// <summary>
+    /// Range checks for values from the registry layers; a rejected value leaves the
+    /// lower layer's value in place.
+    /// </summary>
+    internal static string? ValidateSetting(string name, object value) => (name, value) switch
+    {
+        (nameof(CimianConfig.InstallerTimeout), int seconds) when seconds < 60 => "must be at least 60 seconds",
+        (_, int number) when number < 0 => "must not be negative",
+        _ => null
+    };
+
+    /// <summary>
+    /// Loads configuration from a specific path. Precedence, highest first: policy
+    /// (HKLM\SOFTWARE\Policies\Cimian, delivered by MDM or Group Policy), machine settings
+    /// (HKLM\SOFTWARE\Cimian\Settings), the file at <paramref name="path"/>, then the
+    /// defaults. Command-line flags are applied over the result by the caller.
     /// </summary>
     public CimianConfig LoadConfig(string path) =>
         LoadConfig(path, requireTrusted: ManagedInstallsSecurity.IsUnder(path, CimianPaths.ManagedInstallsRoot));
 
     /// <summary>
     /// Loads the ManagedInstalls configuration or stops the run. It never falls back to
-    /// defaults: without MDM policy they point at an example repository, and a user who
+    /// defaults: without policy they point at an example repository, and a user who
     /// could make the load fail (by holding the file open, say) could otherwise steer
     /// every run there.
     /// </summary>
@@ -166,7 +168,7 @@ public class ConfigurationService
         {
             var config = _deserializer.Deserialize<CimianConfig>(yaml);
             return RequireKnownRepoFormat(
-                ConstrainCachePath(ApplyPolicyOverrides(NormalizePaths(config ?? GetDefaultConfig()))), path);
+                ConstrainCachePath(ApplyRegistryLayers(NormalizePaths(config ?? GetDefaultConfig()))), path);
         }
         catch (ConfigurationRefusedException)
         {
@@ -179,36 +181,23 @@ public class ConfigurationService
     }
 
     /// <summary>
-    /// The ManagedInstalls Config.yaml is missing: never written, or moved to quarantine    /// by the permissions repair because someone other than an administrator owned it. The
-    /// run goes on only when MDM policy names the repository itself; the built-in defaults
-    /// point at an example repository and are never used in its place.
+    /// The ManagedInstalls Config.yaml is missing: never written, or moved to quarantine
+    /// by the permissions repair because someone other than an administrator owned it. The
+    /// run goes on only when policy or machine settings name the repository; the built-in
+    /// defaults point at an example repository and are never used in its place.
     /// </summary>
     private CimianConfig LoadWithoutTrustedConfig(string path)
     {
-        var config = ApplyPolicyOverrides(GetDefaultConfig());
-        if (PolicyNamesRepository())
+        var config = ApplyRegistryLayers(GetDefaultConfig());
+        if (LastLoadSources.ContainsKey(nameof(CimianConfig.SoftwareRepoURL)))
         {
-            ConsoleLogger.Warn($"{path} is missing; running on the settings MDM policy supplies");
-            return config;
+            ConsoleLogger.Warn($"{path} is missing; running on the settings policy and machine settings supply");
+            return RequireKnownRepoFormat(ConstrainCachePath(config), path);
         }
 
         throw new ConfigurationRefusedException(
-            $"{path} is missing, and MDM policy does not set SoftwareRepoURL. Not running on the built-in defaults. " +
+            $"{path} is missing, and neither MDM policy nor machine settings set SoftwareRepoURL. Not running on the built-in defaults. " +
             $"If the permissions repair moved it, it is in {CimianPaths.QuarantineDir}; restore it with SYSTEM or Administrators as its owner.");
-    }
-
-    private bool PolicyNamesRepository()
-    {
-        if (_policyRegistryPath is null) return false;
-        try
-        {
-            using var key = _policyHive.OpenSubKey(_policyRegistryPath, false);
-            return key?.GetValue("SoftwareRepoURL") is string repoUrl && !string.IsNullOrWhiteSpace(repoUrl);
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     /// <summary>
@@ -267,7 +256,7 @@ public class ConfigurationService
     {
         if (!File.Exists(path))
         {
-            return requireTrusted ? LoadWithoutTrustedConfig(path) : ApplyPolicyOverrides(GetDefaultConfig());
+            return requireTrusted ? LoadWithoutTrustedConfig(path) : ApplyRegistryLayers(GetDefaultConfig());
         }
 
         if (requireTrusted)
@@ -284,11 +273,11 @@ public class ConfigurationService
         catch (Exception ex)
         {
             ConsoleLogger.Error($"Failed to load configuration from {path}: {ex.Message}");
-            return ApplyPolicyOverrides(GetDefaultConfig());
+            return ApplyRegistryLayers(GetDefaultConfig());
         }
 
         return RequireKnownRepoFormat(
-            ApplyPolicyOverrides(NormalizePaths(config ?? GetDefaultConfig())), path);
+            ApplyRegistryLayers(NormalizePaths(config ?? GetDefaultConfig())), path);
     }
 
     /// <summary>

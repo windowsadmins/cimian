@@ -107,7 +107,7 @@ The dependency direction is strictly one way: `Core` depends on nothing of Cimia
   data lives under `C:\ProgramData\ManagedInstalls`; nothing writable lives in
   Program Files.
 - **Configuration.** `Config.yaml` is read with PascalCase keys, then overridden by
-  four values under `HKLM\SOFTWARE\Policies\Cimian`. See
+  machine settings and policy in the registry. See
   [Client Configuration](Client-Configuration).
 - **YAML.** One serializer library, YamlDotNet, across every tool.
 - **Logging.** Serilog with console, file and event-log sinks is referenced
