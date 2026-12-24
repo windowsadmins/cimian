@@ -120,6 +120,14 @@ public partial class App : Application
             var notificationService = Services.GetRequiredService<INotificationService>();
             notificationService.Initialize();
 
+            // A click on a notification left in the notification centre can start the app.
+            if (activationArgs.Kind != ExtendedActivationKind.Protocol &&
+                AppInstance.GetCurrent().GetActivatedEventArgs() is
+                    { Kind: ExtendedActivationKind.AppNotification, Data: Microsoft.Windows.AppNotifications.AppNotificationActivatedEventArgs clicked })
+            {
+                pendingUri = NotificationRoute.For(clicked.Arguments);
+            }
+
             var progressClient = Services.GetRequiredService<IProgressPipeClient>();
             await progressClient.ConnectAsync();
 
@@ -135,6 +143,24 @@ public partial class App : Application
         {
             LogStartup($"CRASH in OnLaunched: {ex.GetType().Name}: {ex.Message}\n{ex.StackTrace}\n");
         }
+    }
+
+    /// <summary>
+    /// Brings the window forward on the page a clicked notification is about.
+    /// </summary>
+    public static void OpenFromNotification(Uri page)
+    {
+        s_mainWindow?.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (s_mainWindow.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
+                { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } presenter)
+            {
+                presenter.Restore();
+            }
+
+            s_mainWindow.Activate();
+            HandleProtocolActivation(page);
+        });
     }
 
     /// <summary>

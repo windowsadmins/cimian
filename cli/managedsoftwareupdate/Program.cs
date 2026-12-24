@@ -195,6 +195,14 @@ public class Program
             return RepairPermissions();
         }
 
+        // As in Munki: a quiet run still logs, but prints nothing to stdout, whatever -v
+        // says. Errors still go to stderr. The flags above exist to print an
+        // answer, so --quiet does not apply to them.
+        if (options.Quiet)
+        {
+            Console.SetOut(TextWriter.Null);
+        }
+
         // Handle preflight-only: run preflight and exit
         if (options.PreflightOnly)
         {
@@ -211,7 +219,7 @@ public class Program
         if (!TryAcquireSingleInstance())
         {
             // If checkonly, provide interactive options
-            if (options.CheckOnly)
+            if (options.CheckOnly && !options.Quiet)
             {
                 var action = HandleCheckOnlyConflict();
                 if (action == "exit")
@@ -1257,7 +1265,7 @@ public class Options
 
     // Verbosity options (note: -v, -vv, -vvv handled by preprocessing)
     // Keep the Option for help text purposes but it won't be used for parsing
-    [Option('q', "quiet", Required = false, HelpText = "Suppress output")]
+    [Option('q', "quiet", Required = false, HelpText = "Log, but print nothing to standard output. Overrides -v.")]
     public bool Quiet { get; set; }
 
     // Legacy: kept for compatibility but verbosity now handled via preprocessing

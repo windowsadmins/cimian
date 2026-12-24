@@ -91,7 +91,7 @@ every install and uninstall in a session succeeded.
 | `--clear-selfupdate` | — | — | off | Clear the pending self-update flag, then exit. |
 | `--restart-service` | — | — | off | Stop and start the `CimianWatcher` service (30-second waits, 2-second gap), then exit. |
 | `--self-check` | — | — | off | Health check for the Watchdog scheduled task. See the exit codes below. |
-| `--quiet` | `-q` | — | off | **Parsed and ignored.** The value is never read; output is unchanged. |
+| `--quiet` | `-q` | — | off | Logs as usual but prints nothing to standard output, whatever `-v` says. Errors still go to standard error. Flags that print an answer, such as `--show-config`, are not affected. |
 | `--version` | `-V` | — | off | Print the version and exit — but only when it is the sole argument. Combined with any other flag it is ignored and a normal run proceeds. |
 
 `--item` takes several names after one flag. Repeating the flag fails with `Option 'item' is defined multiple times` and exits 1:
@@ -236,8 +236,6 @@ managedsoftwareupdate --self-check
 
 ## Notes and limitations
 
-- `--quiet` / `-q` is accepted by the parser and has no effect whatsoever. There
-  is no way to silence output.
 - `--version` / `-V` only prints the version when it is the *only* argument.
   `managedsoftwareupdate --version --auto` performs a full auto run.
 - There is no `--verbose=N` form. Verbosity is counted from repeated `v`

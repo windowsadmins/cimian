@@ -286,8 +286,6 @@ after an unhandled exception, and a non-zero exit is logged as a warning and cha
 Preflight is stopped after 10 minutes and postflight after 15, so a hanging script delays a
 run rather than blocking it forever. See [Preflight And Postflight Scripts](Preflight-And-Postflight-Scripts).
 
-**`managedsoftwareupdate --quiet` is parsed and never read.** It suppresses nothing.
-
 **`manifestutil` edits only the package sections.** It adds to and removes from the four
 package lists, and keeps every other key when it saves. `conditional_items`,
 `featured_items`, `default_installs`, `managed_profiles` and `managed_apps` are edited by
@@ -295,9 +293,8 @@ hand.
 
 **Managed Software Center is not fully wired.** `cimian://` deep links are implemented in
 the application but the protocol is not registered by any installer, so they do not work in
-a normal install. Toast notifications are shown, but the handlers for their action buttons
-are empty — clicking one does nothing. A custom `sidebar_items` list cannot include the
-History page.
+a normal install. The Restart Now and
+Log Out Now buttons on toast notifications do nothing.
 
 **There is no proxy configuration.** The client sets no proxy of its own, and no proxy
 configuration key is read.
