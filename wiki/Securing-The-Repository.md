@@ -252,7 +252,7 @@ configuration.
 | Not supported | Consequence |
 |---|---|
 | Shared-access-signature tokens and other signed-URL schemes | A repository behind a SAS-only endpoint cannot be used. Object storage works only when fronted by something that serves plain GETs at the repository's path layout. |
-| Proxy configuration | The client sets no proxy. Requests use whatever the .NET HTTP stack does by default; there is no key to name a proxy, credentials or a bypass list. A proxy model exists in an unused configuration class and is not wired to anything. |
+| A proxy key in `Config.yaml` | Set the proxy with [environment variables](Client-Configuration#proxy) instead. A proxy model exists in an unused configuration class and is not wired to anything. |
 | Windows Integrated authentication (NTLM, Negotiate, Kerberos) | A repository secured with Windows authentication cannot be reached. |
 | More than one `Authorization` header source at a time | The cascade picks one. A bearer token is never tried when the registry credential is present, even if the registry credential is rejected. |
 | Retry on an authentication failure | Manifest and catalog fetches are a single request each with no retry. Only payload downloads retry. |

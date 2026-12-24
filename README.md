@@ -341,39 +341,15 @@ New worktrees should be created with `.\scripts\new-worktree.ps1` so the nested 
 Cimian uses a YAML-based configuration system located at `C:\ProgramData\ManagedInstalls\Config.yaml`:
 
 ```yaml
-# Basic Configuration
-software_repo_url: https://cimian.yourdomain.com/
-RepoFormat: yaml
-client_identifier: MyComputer-01
-force_basic_auth: false
-default_arch: x64
-default_catalog: Testing
-
-# Repository Settings  
-repo_path: "C:\\CimianRepo"
-cloud_provider: none  # Options: aws, azure, none
-managed_installs_dir: "C:\\ProgramData\\ManagedInstalls"
-
-# Update Behavior
-auto_update_enabled: true
-auto_update_check_interval: 24  # hours
-installer_timeout_minutes: 30
-max_concurrent_downloads: 3
-
-# Logging Configuration
-log_level: INFO  # Options: DEBUG, INFO, WARNING, ERROR
-log_max_size_mb: 10
-log_retention_days: 30
-
-# Bootstrap Settings
-bootstrap_timeout_minutes: 120
-bootstrap_retry_attempts: 3
-
-# Advanced Options
-use_tls_verification: true
-proxy_server: ""
-custom_user_agent: "Cimian/1.0"
+SoftwareRepoURL: https://cimian.example.com
+ClientIdentifier: MyComputer-01
+Catalogs:
+  - Production
 ```
+
+Key names are case-sensitive, and an unknown key is ignored without a warning. Check the result with `managedsoftwareupdate --show-config`. [Client Configuration](https://github.com/windowsadmins/cimian/wiki/Client-Configuration) lists every key.
+
+The import tools read `RepoPath`, `DefaultCatalog` and `DefaultArch` from the same file on the computer where you edit the repository; `cimiimport --config` sets them.
 
 ### Repository Format
 

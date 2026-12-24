@@ -40,7 +40,8 @@ a machine.
 
 ### Is there proxy support?
 
-No. The client sets no proxy of its own and there is no proxy setting in the configuration.
+There is no proxy setting in `Config.yaml`, but the client uses the standard `HTTPS_PROXY` and
+`NO_PROXY` environment variables. See [Client Configuration](Client-Configuration#proxy).
 
 ## Cimian and other management systems
 
@@ -209,7 +210,7 @@ scripts, `site_default`. The differences that matter day to day:
 - **Conditions are their own expression language**, not NSPredicate, over a fixed fact set,
   and cannot be nested.
 - **Loop protection**, which Munki has no equivalent of.
-- **Absent:** repo plugins, request middleware, licence seat tracking, and proxy support.
+- **Absent:** repo plugins, request middleware, licence seat tracking, and a proxy setting.
 
 The full mapping is on [Cimian for Munki Admins](Cimian-for-Munki-Admins).
 

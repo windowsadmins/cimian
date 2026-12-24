@@ -48,7 +48,7 @@ the client's own cache stays YAML, and no Cimian tool writes plists. See
 Serving is the same idea and simpler: plain HTTP or HTTPS GETs at fixed paths, no server
 component. Cimian supports HTTP Basic, a bearer token, and mutual TLS, and
 `AdditionalHttpHeaders` adds fixed headers to every request, much like Munki's setting of the
-same name. It does **not** support proxy configuration, Windows Integrated authentication, or
+same name. It does **not** support Windows Integrated authentication or
 any storage-provider signed-URL scheme, and it rejects every URL scheme except `http` and
 `https` — there is no `file://` or UNC repo. See
 [The Cimian Repository](The-Cimian-Repository) and
@@ -296,8 +296,10 @@ the application but the protocol is not registered by any installer, so they do 
 a normal install. The Restart Now and
 Log Out Now buttons on toast notifications do nothing.
 
-**There is no proxy configuration.** The client sets no proxy of its own, and no proxy
-configuration key is read.
+**The proxy works differently.** Munki follows the Mac's system proxy unless
+`IgnoreSystemProxies` is set. Cimian reads the `HTTPS_PROXY` and `NO_PROXY` environment
+variables first, then the Windows proxy settings of the SYSTEM account, and has no key to
+ignore them. See [Client Configuration](Client-Configuration#proxy).
 
 ## Worth porting back to Munki
 

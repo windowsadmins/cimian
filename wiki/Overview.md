@@ -220,7 +220,7 @@ Stated plainly, because the pull model invites the opposite assumption:
 - There is no push. You cannot make a device install something from the repository side;
   you can only change what it will do on its next run, and trigger that run locally.
 - Only `http` and `https` are supported. No `file://`, no UNC shares, no object-storage
-  protocols, and no proxy configuration.
+  protocols. A proxy comes from [environment variables](Client-Configuration#proxy), not `Config.yaml`.
 - Authentication is HTTP Basic, a bearer token, or mutual TLS. `AdditionalHttpHeaders` can
   add fixed headers to every request. No Windows Integrated authentication, no signed-URL
   schemes, and no request middleware.

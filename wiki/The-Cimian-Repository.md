@@ -122,7 +122,8 @@ Authentication is optional and is a client-side concern: HTTP Basic, a bearer to
 TLS. Cimian sends no `Authorization` header unless one of those is configured. Extra request
 headers can be added with the `AdditionalHttpHeaders` client setting, written `Name: value` as
 in Munki; `Authorization` and `User-Agent` cannot be set that way. There is no Windows
-Integrated authentication and no storage-provider signed-URL scheme. There is also no proxy support — the client sets no proxy of its own. See
+Integrated authentication and no storage-provider signed-URL scheme. A proxy is set with
+[environment variables](Client-Configuration#proxy). See
 [Securing The Repository](Securing-The-Repository).
 
 ## Create an empty repo
