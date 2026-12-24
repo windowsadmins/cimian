@@ -76,6 +76,9 @@ All binaries are built for both x64 and arm64 architectures and installed to `C:
 - Extracts installer metadata and generates deployment configurations
 - Supports direct package analysis and metadata generation workflows
 
+**`iconimporter.exe`** - *Icon Importer*
+- Extracts application icons from the installers in a repository into its `icons` folder
+
 **`repoclean.exe`** - *Repository Cleaner*
 - Removes older, unused software items from a Cimian repository
 - Keeps a configurable number of recent versions per package (`--keep`, default 2)

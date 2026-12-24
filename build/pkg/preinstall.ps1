@@ -56,7 +56,7 @@ try {
     # Stop ALL Cimian processes before file operations
     Write-Host "Stopping ALL Cimian processes for safe file operations..."
     try {
-        $cimianProcesses = Get-Process -Name "*cimi*", "managedsoftwareupdate", "makecatalogs", "makepkginfo", "manifestutil", "repoclean" -ErrorAction SilentlyContinue
+        $cimianProcesses = Get-Process -Name "*cimi*", "managedsoftwareupdate", "makecatalogs", "makepkginfo", "manifestutil", "repoclean", "iconimporter" -ErrorAction SilentlyContinue
         if ($cimianProcesses) {
             Write-Host "Found $($cimianProcesses.Count) Cimian process(es) to terminate:"
             foreach ($proc in $cimianProcesses) {
@@ -65,10 +65,10 @@ try {
             $cimianProcesses | Stop-Process -Force -ErrorAction SilentlyContinue
             Start-Sleep -Seconds 5
 
-            $remainingProcesses = Get-Process -Name "*cimi*", "managedsoftwareupdate", "makecatalogs", "makepkginfo", "manifestutil", "repoclean" -ErrorAction SilentlyContinue
+            $remainingProcesses = Get-Process -Name "*cimi*", "managedsoftwareupdate", "makecatalogs", "makepkginfo", "manifestutil", "repoclean", "iconimporter" -ErrorAction SilentlyContinue
             if ($remainingProcesses) {
                 $cimianExes = @("cimiwatcher.exe", "managedsoftwareupdate.exe", "cimitrigger.exe", "cimistatus.exe",
-                               "cimiimport.exe", "cimipkg.exe", "makecatalogs.exe", "makepkginfo.exe", "manifestutil.exe", "repoclean.exe",
+                               "cimiimport.exe", "cimipkg.exe", "makecatalogs.exe", "makepkginfo.exe", "manifestutil.exe", "repoclean.exe", "iconimporter.exe",
                                "Managed Software Center.exe")
                 foreach ($exeName in $cimianExes) {
                     try { & taskkill /F /IM $exeName /T 2>$null } catch { }

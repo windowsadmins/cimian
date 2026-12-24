@@ -1,67 +1,78 @@
 using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
+using System.IO.Compression;
 using System.Runtime.Versioning;
+using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
+using Cimian.Core.Msi;
 
 namespace Cimian.CLI.Cimiimport.Services;
 
 /// <summary>
-/// Extracts icons from Windows installer files (EXE, MSI, MSIX, NUPKG) and converts to PNG.
+/// Extracts application icons from installers (EXE, MSI, MSIX, APPX, NUPKG, PKG) as PNG.
+/// <para>
+/// Installers are untrusted input. None is run or installed. Archive entries are read into
+/// memory with a size limit, so an entry name never becomes a path on disk. The one thing
+/// written out is an MSI's cabinet, into a private temporary folder, from which only files
+/// named by a checked File key are expanded.
+/// </para>
 /// </summary>
 [SupportedOSPlatform("windows")]
 public class IconExtractor
 {
-    // Windows Shell32 API for icon extraction
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr ExtractIcon(IntPtr hInst, string lpszExeFileName, int nIconIndex);
+    private const long MaxExecutableBytes = 256L * 1024 * 1024;
+    private const long MaxNestedPackageBytes = 512L * 1024 * 1024;
+    private const long MaxCabinetBytes = 2L * 1024 * 1024 * 1024;
+    private const int MaxManifestBytes = 4 * 1024 * 1024;
+    private const int MaxExecutablesTried = 5;
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool DestroyIcon(IntPtr hIcon);
+    private static readonly string[] SupportedExtensions =
+        [".exe", ".msi", ".msix", ".appx", ".msixbundle", ".appxbundle", ".nupkg", ".pkg"];
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern uint ExtractIconEx(string lpszFile, int nIconIndex, IntPtr[] phiconLarge, IntPtr[] phiconSmall, uint nIcons);
+    /// <summary>Whether icons can be read from a file with this name.</summary>
+    public static bool IsSupported(string path) =>
+        SupportedExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
-    private const int DESIRED_ICON_SIZE = 256; // Target PNG size in pixels
+    /// <summary>
+    /// The installer's icon as PNG bytes, or null when it has none. Throws when the file
+    /// cannot be read as the kind of installer its extension says it is.
+    /// </summary>
+    public byte[]? ExtractPng(string installerPath) =>
+        Path.GetExtension(installerPath).ToLowerInvariant() switch
+        {
+            ".exe" => FromExecutableFile(installerPath),
+            ".msi" => FromMsi(installerPath),
+            ".msix" or ".appx" => FromArchive(installerPath, FromMsix),
+            ".msixbundle" or ".appxbundle" => FromArchive(installerPath, FromBundle),
+            ".nupkg" or ".pkg" => FromArchive(installerPath, FromPackage),
+            _ => null
+        };
 
     /// <summary>
     /// Extracts an icon from an installer file and saves it as PNG.
     /// </summary>
-    /// <param name="installerPath">Path to the installer (EXE, MSI, MSIX, or NUPKG)</param>
+    /// <param name="installerPath">Path to the installer</param>
     /// <param name="repoPath">Path to the Cimian repository</param>
     /// <param name="packageName">Package name for icon naming</param>
-    /// <param name="customOutputPath">Optional custom output path (overrides repo icons folder)</param>
-    /// <returns>Icon name (filename) if successful, or null if extraction failed</returns>
+    /// <param name="customOutputPath">Optional output file or folder (overrides the repo icons folder)</param>
+    /// <returns>Icon file name if successful, or null if extraction failed</returns>
     public string? ExtractIconToPng(string installerPath, string repoPath, string packageName, string? customOutputPath = null)
     {
-        var extension = Path.GetExtension(installerPath).ToLowerInvariant();
-
-        // Determine output path - either custom or repo icons folder
-        string outputPath;
-        if (!string.IsNullOrEmpty(customOutputPath))
-        {
-            outputPath = customOutputPath;
-        }
-        else
-        {
-            var iconsFolder = Path.Combine(repoPath, "icons");
-            Directory.CreateDirectory(iconsFolder);
-            outputPath = Path.Combine(iconsFolder, $"{packageName}.png");
-        }
-
         try
         {
-            var result = extension switch
-            {
-                ".exe" => ExtractFromExe(installerPath, outputPath, packageName),
-                ".msi" => ExtractFromMsi(installerPath, outputPath, packageName),
-                ".msix" or ".appx" => ExtractFromMsix(installerPath, outputPath, packageName),
-                ".nupkg" => ExtractFromNupkg(installerPath, outputPath, packageName),
-                _ => null
-            };
+            var png = ExtractPng(installerPath);
+            if (png == null)
+                return null;
 
-            // Return just the filename (icon_name field), not full path
-            return result != null ? Path.GetFileName(result) : null;
+            var outputPath = string.IsNullOrEmpty(customOutputPath)
+                ? Path.Combine(repoPath, "icons", $"{packageName}.png")
+                : Directory.Exists(customOutputPath)
+                    ? Path.Combine(customOutputPath, $"{packageName}.png")
+                    : customOutputPath;
+
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath))!);
+            File.WriteAllBytes(outputPath, png);
+            return Path.GetFileName(outputPath);
         }
         catch (Exception ex)
         {
@@ -70,419 +81,361 @@ public class IconExtractor
         }
     }
 
-    /// <summary>
-    /// Extracts icon from an EXE file using Windows Shell API.
-    /// </summary>
-    private string? ExtractFromExe(string exePath, string? outputPath, string packageName)
+    private static byte[]? FromExecutable(Stream stream)
     {
-        Console.WriteLine("[INFO] Extracting icon from EXE...");
-
-        // Try to extract large icons (up to 256x256 on modern Windows)
-        var largeIcons = new IntPtr[1];
-        var smallIcons = new IntPtr[1];
-
-        uint count = ExtractIconEx(exePath, 0, largeIcons, smallIcons, 1);
-        if (count == 0 || largeIcons[0] == IntPtr.Zero)
-        {
-            // Fallback to ExtractIcon
-            var hIcon = ExtractIcon(IntPtr.Zero, exePath, 0);
-            if (hIcon == IntPtr.Zero || hIcon.ToInt64() == 1)
-            {
-                Console.WriteLine("   No icon found in EXE");
-                return null;
-            }
-            largeIcons[0] = hIcon;
-        }
-
         try
         {
-            using var icon = Icon.FromHandle(largeIcons[0]);
-            return SaveIconAsPng(icon, outputPath, packageName);
+            var ico = PeIconReader.ReadIcon(stream);
+            return ico == null ? null : IconImage.ToPng(ico);
         }
-        finally
+        catch (Exception ex) when (ex is BadImageFormatException or EndOfStreamException)
         {
-            if (largeIcons[0] != IntPtr.Zero)
-                DestroyIcon(largeIcons[0]);
-            if (smallIcons[0] != IntPtr.Zero)
-                DestroyIcon(smallIcons[0]);
+            return null;
         }
     }
 
-    /// <summary>
-    /// Extracts icon from an MSI file by querying its Icon table or extracting from embedded streams.
-    /// </summary>
-    private string? ExtractFromMsi(string msiPath, string? outputPath, string packageName)
+    private static byte[]? FromExecutableFile(string path)
     {
-        Console.WriteLine("[INFO] Extracting icon from MSI...");
+        using var stream = File.OpenRead(path);
+        return FromExecutable(stream);
+    }
 
-        // Method 1: Try to find icon in the Icon table using msiexec
-        var tempDir = Path.Combine(Path.GetTempPath(), $"cimian_icon_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
-
+    // MSI: the icon Add/Remove Programs shows, then any other entry of the Icon table, then
+    // the icon of the largest program in the embedded cabinets.
+    private static byte[]? FromMsi(string path)
+    {
+        using var database = MsiDatabase.OpenReadOnly(path);
+        var temp = Directory.CreateTempSubdirectory("cimian-icon-");
         try
         {
-            // Use PowerShell to extract icon from MSI
-            var script = $@"
-$msiPath = '{msiPath.Replace("'", "''")}'
-$tempDir = '{tempDir.Replace("'", "''")}'
-
-try {{
-    $windowsInstaller = New-Object -ComObject WindowsInstaller.Installer
-    $database = $windowsInstaller.OpenDatabase($msiPath, 0)
-    
-    # Query the Icon table
-    $view = $database.OpenView(""SELECT Name, Data FROM Icon"")
-    $view.Execute()
-    
-    $record = $view.Fetch()
-    if ($record) {{
-        $iconName = $record.StringData(1)
-        $iconPath = Join-Path $tempDir ""$iconName""
-        
-        # Write icon data to file
-        $record.SetStream(2, $iconPath)
-        Write-Output $iconPath
-    }}
-    
-    $view.Close()
-    [System.Runtime.Interopservices.Marshal]::ReleaseComObject($database) | Out-Null
-    [System.Runtime.Interopservices.Marshal]::ReleaseComObject($windowsInstaller) | Out-Null
-}} catch {{
-    Write-Error $_.Exception.Message
-}}
-";
-            var psi = new ProcessStartInfo
-            {
-                FileName = "powershell.exe",
-                Arguments = $"-NoProfile -ExecutionPolicy Bypass -Command \"{script}\"",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            using var process = Process.Start(psi);
-            var output = process?.StandardOutput.ReadToEnd().Trim();
-            var error = process?.StandardError.ReadToEnd();
-            process?.WaitForExit();
-
-            if (!string.IsNullOrEmpty(output) && File.Exists(output))
-            {
-                // Convert ICO to PNG
-                return ConvertIcoToPng(output, outputPath, packageName);
-            }
-
-            // Method 2: Fallback - check if MSI has ARPPRODUCTICON property pointing to exe
-            Console.WriteLine("   No icon in MSI Icon table, checking for installed application...");
-            return null;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"   MSI icon extraction error: {ex.Message}");
-            return null;
+            return FromIconTable(database, temp.FullName) ?? FromCabinets(database, temp.FullName);
         }
         finally
         {
-            try { Directory.Delete(tempDir, true); } catch { }
+            try { temp.Delete(recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
         }
     }
 
-    /// <summary>
-    /// Extracts icon from an MSIX/APPX package by reading the AppxManifest.xml.
-    /// </summary>
-    private string? ExtractFromMsix(string msixPath, string? outputPath, string packageName)
+    private static byte[]? FromIconTable(MsiDatabase database, string temp)
     {
-        Console.WriteLine("[INFO] Extracting icon from MSIX/APPX...");
+        if (!database.TableExists("Icon"))
+            return null;
 
-        var tempDir = Path.Combine(Path.GetTempPath(), $"cimian_msix_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
-
-        try
+        var preferred = database.TableExists("Property") ? database.GetProperty("ARPPRODUCTICON") : null;
+        var names = new List<string>();
+        using (var view = database.OpenView("SELECT `Name` FROM `Icon`"))
         {
-            // Extract the MSIX package
-            System.IO.Compression.ZipFile.ExtractToDirectory(msixPath, tempDir);
-
-            // Read AppxManifest.xml to find the logo path
-            var manifestPath = Path.Combine(tempDir, "AppxManifest.xml");
-            if (!File.Exists(manifestPath))
+            while (view.Fetch() is { } record)
             {
-                Console.WriteLine("   AppxManifest.xml not found");
-                return null;
+                using (record)
+                    names.Add(record.GetString(1));
             }
+        }
 
-            var manifestContent = File.ReadAllText(manifestPath);
-            
-            // Parse for Logo or Square150x150Logo or Square44x44Logo
-            var logoPatterns = new[]
-            {
-                @"Square310x310Logo=""([^""]+)""",
-                @"Square150x150Logo=""([^""]+)""",
-                @"Square44x44Logo=""([^""]+)""",
-                @"Logo=""([^""]+)"""
-            };
+        var file = Path.Combine(temp, "icon.bin");
+        foreach (var name in names.OrderByDescending(n => string.Equals(n, preferred, StringComparison.Ordinal)))
+        {
+            using var view = database.OpenView("SELECT `Data` FROM `Icon` WHERE `Name` = ?", name);
+            using var record = view.Fetch();
+            if (record == null || !record.SaveStream(1, file, IconImage.MaxInputBytes))
+                continue;
 
-            foreach (var pattern in logoPatterns)
+            var data = File.ReadAllBytes(file);
+            using var stream = new MemoryStream(data);
+            var png = data.Length > 2 && data[0] == 'M' && data[1] == 'Z'
+                ? FromExecutable(stream)
+                : IconImage.ToPng(data);
+            if (png != null)
+                return png;
+        }
+        return null;
+    }
+
+    private static byte[]? FromCabinets(MsiDatabase database, string temp)
+    {
+        if (!database.TableExists("File") || !database.TableExists("Media"))
+            return null;
+
+        var programs = new List<(string Key, int Size)>();
+        using (var view = database.OpenView("SELECT `File`, `FileName`, `FileSize` FROM `File`"))
+        {
+            while (view.Fetch() is { } record)
             {
-                var match = System.Text.RegularExpressions.Regex.Match(manifestContent, pattern);
-                if (match.Success)
+                using (record)
                 {
-                    var logoRelativePath = match.Groups[1].Value;
-                    
-                    // MSIX logos often have scale variants - find the largest
-                    var logoDir = Path.GetDirectoryName(Path.Combine(tempDir, logoRelativePath)) ?? tempDir;
-                    var logoBaseName = Path.GetFileNameWithoutExtension(logoRelativePath);
-                    var logoExt = Path.GetExtension(logoRelativePath);
-
-                    // Look for scale-400, scale-200, scale-150, scale-100 variants
-                    var scales = new[] { "scale-400", "scale-200", "scale-150", "scale-125", "scale-100", "" };
-                    foreach (var scale in scales)
+                    var key = record.GetString(1);
+                    var size = record.GetInteger(3);
+                    // FileName is "short|long" when the two differ.
+                    var name = record.GetString(2).Split('|')[^1];
+                    if (Regex.IsMatch(key, @"^[A-Za-z_][A-Za-z0-9_.]*$") && size is > 0 && size <= MaxExecutableBytes
+                        && IsApplication(name))
                     {
-                        var scaledName = string.IsNullOrEmpty(scale) 
-                            ? $"{logoBaseName}{logoExt}"
-                            : $"{logoBaseName}.{scale}{logoExt}";
-                        
-                        var logoFullPath = Path.Combine(logoDir, scaledName);
-                        if (File.Exists(logoFullPath))
-                        {
-                            return ConvertImageToPng(logoFullPath, outputPath, packageName);
-                        }
-                    }
-
-                    // Try the exact path
-                    var exactPath = Path.Combine(tempDir, logoRelativePath);
-                    if (File.Exists(exactPath))
-                    {
-                        return ConvertImageToPng(exactPath, outputPath, packageName);
+                        programs.Add((key, size));
                     }
                 }
             }
+        }
+        if (programs.Count == 0)
+            return null;
 
-            Console.WriteLine("   No logo found in MSIX manifest");
-            return null;
-        }
-        catch (Exception ex)
+        var cabinets = new List<string>();
+        using (var view = database.OpenView("SELECT `Cabinet` FROM `Media`"))
         {
-            Console.WriteLine($"   MSIX icon extraction error: {ex.Message}");
-            return null;
+            while (view.Fetch() is { } record)
+            {
+                using (record)
+                {
+                    // A leading # marks a cabinet stored in the MSI itself.
+                    var cabinet = record.GetString(1);
+                    if (cabinet.StartsWith('#'))
+                        cabinets.Add(cabinet[1..]);
+                }
+            }
         }
-        finally
+
+        var cabinetFiles = new List<string>();
+        foreach (var cabinet in cabinets)
         {
-            try { Directory.Delete(tempDir, true); } catch { }
+            using var view = database.OpenView("SELECT `Data` FROM `_Streams` WHERE `Name` = ?", cabinet);
+            using var record = view.Fetch();
+            var file = Path.Combine(temp, $"{cabinetFiles.Count}.cab");
+            if (record != null && record.SaveStream(1, file, MaxCabinetBytes))
+                cabinetFiles.Add(file);
+        }
+
+        foreach (var (key, _) in programs.OrderByDescending(p => p.Size).Take(MaxExecutablesTried))
+        {
+            foreach (var cabinet in cabinetFiles)
+            {
+                var output = Directory.CreateDirectory(Path.Combine(temp, Guid.NewGuid().ToString("N"))).FullName;
+                Expand(cabinet, key, output);
+                var extracted = Path.Combine(output, key);
+                if (!File.Exists(extracted))
+                    continue;
+
+                if (FromExecutableFile(extracted) is { } png)
+                    return png;
+                break;
+            }
+        }
+        return null;
+    }
+
+    // expand.exe ships with Windows. -F: limits it to the one entry named, and -R keeps that
+    // name even when the cabinet holds a single file.
+    private static void Expand(string cabinet, string entry, string destination)
+    {
+        var startInfo = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "expand.exe"))
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        startInfo.ArgumentList.Add("-R");
+        startInfo.ArgumentList.Add(cabinet);
+        startInfo.ArgumentList.Add($"-F:{entry}");
+        startInfo.ArgumentList.Add(destination);
+
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start expand.exe");
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(TimeSpan.FromMinutes(5)))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit();
+        }
+        Task.WaitAll(output, error);
+    }
+
+    private static bool IsApplication(string fileName) =>
+        fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+        && !fileName.StartsWith("unins", StringComparison.OrdinalIgnoreCase)
+        && !fileName.StartsWith("vc_redist", StringComparison.OrdinalIgnoreCase)
+        && !fileName.StartsWith("vcredist", StringComparison.OrdinalIgnoreCase);
+
+    private static byte[]? FromArchive(string path, Func<ZipArchive, byte[]?> read)
+    {
+        using var archive = ZipFile.OpenRead(path);
+        return read(archive);
+    }
+
+    // NUPKG and PKG: the icon the nuspec declares, then an icon file, then the icon of the
+    // largest program in the payload.
+    private static byte[]? FromPackage(ZipArchive archive)
+    {
+        var nuspec = archive.Entries.FirstOrDefault(e =>
+            !e.FullName.Contains('/') && e.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
+        if (nuspec != null && ReadXml(nuspec) is { } document)
+        {
+            var declared = document.Descendants().FirstOrDefault(e => e.Name.LocalName == "icon")?.Value.Trim();
+            if (!string.IsNullOrEmpty(declared) && FindEntry(archive, declared) is { } entry
+                && ImageFrom(entry) is { } png)
+            {
+                return png;
+            }
+        }
+
+        var iconFiles = archive.Entries
+            .Where(e => e.Name.Equals("icon.png", StringComparison.OrdinalIgnoreCase)
+                || e.Name.Equals("icon.ico", StringComparison.OrdinalIgnoreCase)
+                || e.Name.EndsWith(".icon.png", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(e => e.FullName.Count(c => c == '/'))
+            .ThenBy(e => e.FullName, StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in iconFiles)
+        {
+            if (ImageFrom(entry) is { } png)
+                return png;
+        }
+
+        var programs = archive.Entries
+            .Where(e => IsApplication(e.Name) && e.Length <= MaxExecutableBytes)
+            .OrderByDescending(e => e.Length)
+            .Take(MaxExecutablesTried);
+        foreach (var entry in programs)
+        {
+            if (ReadEntry(entry, MaxExecutableBytes) is not { } data)
+                continue;
+            using var stream = new MemoryStream(data);
+            if (FromExecutable(stream) is { } png)
+                return png;
+        }
+        return null;
+    }
+
+    // MSIX and APPX: the logos the manifest names, each of which may come in several
+    // qualified variants (Logo.scale-200.png, Logo.targetsize-256_altform-unplated.png).
+    private static byte[]? FromMsix(ZipArchive archive)
+    {
+        var manifest = FindEntry(archive, "AppxManifest.xml");
+        if (manifest == null || ReadXml(manifest) is not { } document)
+            return null;
+
+        var attributes = document.Descendants().Attributes().ToList();
+        string? Attribute(string name) => attributes.FirstOrDefault(a => a.Name.LocalName == name)?.Value;
+
+        var logos = new[]
+        {
+            Attribute("Square310x310Logo"),
+            Attribute("Square150x150Logo"),
+            Attribute("Square44x44Logo"),
+            document.Descendants().FirstOrDefault(e => e.Name.LocalName == "Logo")?.Value
+        };
+
+        var candidates = new List<(int Side, ZipArchiveEntry Entry)>();
+        foreach (var logo in logos)
+        {
+            if (string.IsNullOrWhiteSpace(logo))
+                continue;
+            candidates.AddRange(Variants(archive, logo.Trim()));
+        }
+
+        // The largest image wins; equal sizes keep the manifest order above.
+        foreach (var (_, entry) in candidates.OrderByDescending(c => c.Side))
+        {
+            if (ImageFrom(entry) is { } png)
+                return png;
+        }
+        return null;
+    }
+
+    private static IEnumerable<(int Side, ZipArchiveEntry Entry)> Variants(ZipArchive archive, string logo)
+    {
+        var path = logo.Replace('\\', '/').TrimStart('/');
+        var extension = Path.GetExtension(path);
+        var stem = path[..^extension.Length];
+
+        foreach (var entry in archive.Entries)
+        {
+            var name = Uri.UnescapeDataString(entry.FullName);
+            if (!name.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
+                || !name.StartsWith(stem, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var qualifiers = name[stem.Length..^extension.Length];
+            if (qualifiers.Length > 0 && qualifiers[0] != '.')
+                continue;
+            if (qualifiers.Contains("contrast-", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            // Base size from the logo's name, such as Square150x150Logo.
+            var size = Regex.Match(Path.GetFileName(stem), @"(\d{2,3})x\d{2,3}");
+            var side = size.Success ? int.Parse(size.Groups[1].Value) : 50;
+            var target = Regex.Match(qualifiers, @"targetsize-(\d{1,4})", RegexOptions.IgnoreCase);
+            var scale = Regex.Match(qualifiers, @"scale-(\d{1,4})", RegexOptions.IgnoreCase);
+            if (target.Success)
+                side = int.Parse(target.Groups[1].Value);
+            else if (scale.Success)
+                side = side * int.Parse(scale.Groups[1].Value) / 100;
+
+            yield return (side, entry);
         }
     }
 
-    /// <summary>
-    /// Extracts icon from a NuGet package (.nupkg) by reading the nuspec or looking for icon files.
-    /// </summary>
-    private string? ExtractFromNupkg(string nupkgPath, string? outputPath, string packageName)
+    // A bundle holds packages: the applications and their resource packs.
+    private static byte[]? FromBundle(ZipArchive archive)
     {
-        Console.WriteLine("[INFO] Extracting icon from NUPKG...");
+        var packages = archive.Entries
+            .Where(e => (e.Name.EndsWith(".msix", StringComparison.OrdinalIgnoreCase)
+                    || e.Name.EndsWith(".appx", StringComparison.OrdinalIgnoreCase))
+                && e.Length <= MaxNestedPackageBytes)
+            .OrderByDescending(e => e.Length)
+            .Take(MaxExecutablesTried);
 
-        var tempDir = Path.Combine(Path.GetTempPath(), $"cimian_nupkg_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
-
-        try
+        foreach (var entry in packages)
         {
-            System.IO.Compression.ZipFile.ExtractToDirectory(nupkgPath, tempDir);
-
-            // Look for icon file specified in nuspec
-            var nuspecFiles = Directory.GetFiles(tempDir, "*.nuspec");
-            if (nuspecFiles.Length > 0)
-            {
-                var nuspecContent = File.ReadAllText(nuspecFiles[0]);
-                
-                // Check for <icon> element (NuGet 5.3+)
-                var iconMatch = System.Text.RegularExpressions.Regex.Match(nuspecContent, @"<icon>([^<]+)</icon>");
-                if (iconMatch.Success)
-                {
-                    var iconRelPath = iconMatch.Groups[1].Value;
-                    var iconFullPath = Path.Combine(tempDir, iconRelPath);
-                    if (File.Exists(iconFullPath))
-                    {
-                        return ConvertImageToPng(iconFullPath, outputPath, packageName);
-                    }
-                }
-
-                // Check for <iconUrl> element (legacy)
-                var iconUrlMatch = System.Text.RegularExpressions.Regex.Match(nuspecContent, @"<iconUrl>([^<]+)</iconUrl>");
-                if (iconUrlMatch.Success)
-                {
-                    Console.WriteLine($"   Package has iconUrl: {iconUrlMatch.Groups[1].Value}");
-                    Console.WriteLine("   (URL-based icons not supported, would require download)");
-                }
-            }
-
-            // Fallback: look for common icon file patterns
-            var iconPatterns = new[] { "icon.png", "icon.ico", "*.icon.png", "images/icon.png" };
-            foreach (var pattern in iconPatterns)
-            {
-                var matches = Directory.GetFiles(tempDir, pattern, SearchOption.AllDirectories);
-                if (matches.Length > 0)
-                {
-                    return ConvertImageToPng(matches[0], outputPath, packageName);
-                }
-            }
-
-            Console.WriteLine("   No icon found in NUPKG");
-            return null;
+            if (ReadEntry(entry, MaxNestedPackageBytes) is not { } data)
+                continue;
+            using var stream = new MemoryStream(data);
+            using var package = new ZipArchive(stream, ZipArchiveMode.Read);
+            if (FromMsix(package) is { } png)
+                return png;
         }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"   NUPKG icon extraction error: {ex.Message}");
-            return null;
-        }
-        finally
-        {
-            try { Directory.Delete(tempDir, true); } catch { }
-        }
+        return null;
     }
 
-    /// <summary>
-    /// Converts an ICO file to PNG, selecting the largest available size.
-    /// </summary>
-    private string? ConvertIcoToPng(string icoPath, string? outputPath, string packageName)
+    private static ZipArchiveEntry? FindEntry(ZipArchive archive, string path)
     {
-        try
+        var wanted = path.Replace('\\', '/').TrimStart('/');
+        return archive.Entries.FirstOrDefault(e =>
+            string.Equals(Uri.UnescapeDataString(e.FullName), wanted, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static byte[]? ImageFrom(ZipArchiveEntry entry) =>
+        ReadEntry(entry, IconImage.MaxInputBytes) is { } data ? IconImage.ToPng(data) : null;
+
+    // The size an archive declares for an entry is not trusted: the copy stops at the limit.
+    private static byte[]? ReadEntry(ZipArchiveEntry entry, long limit)
+    {
+        using var source = entry.Open();
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        int read;
+        while ((read = source.Read(chunk)) > 0)
         {
-            using var icon = new Icon(icoPath, DESIRED_ICON_SIZE, DESIRED_ICON_SIZE);
-            return SaveIconAsPng(icon, outputPath, packageName);
-        }
-        catch
-        {
-            // Fallback: try loading as any size
-            try
-            {
-                using var icon = new Icon(icoPath);
-                return SaveIconAsPng(icon, outputPath, packageName);
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"   Failed to convert ICO: {ex.Message}");
+            if (buffer.Length + read > limit)
                 return null;
-            }
+            buffer.Write(chunk, 0, read);
         }
+        return buffer.ToArray();
     }
 
-    /// <summary>
-    /// Converts any image file to PNG format.
-    /// </summary>
-    private string? ConvertImageToPng(string imagePath, string? outputPath, string packageName)
+    // XmlReader prohibits DTDs by default, so entities cannot expand.
+    private static XDocument? ReadXml(ZipArchiveEntry entry)
     {
-        try
-        {
-            using var image = Image.FromFile(imagePath);
-            
-            var finalPath = GetOutputPath(outputPath, packageName);
-            
-            // Resize if needed to standard size
-            if (image.Width != DESIRED_ICON_SIZE || image.Height != DESIRED_ICON_SIZE)
-            {
-                using var resized = new Bitmap(DESIRED_ICON_SIZE, DESIRED_ICON_SIZE);
-                using var graphics = Graphics.FromImage(resized);
-                graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
-                graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
-                graphics.CompositingQuality = System.Drawing.Drawing2D.CompositingQuality.HighQuality;
-                
-                // Calculate scaling to fit while preserving aspect ratio
-                var scale = Math.Min((float)DESIRED_ICON_SIZE / image.Width, (float)DESIRED_ICON_SIZE / image.Height);
-                var newWidth = (int)(image.Width * scale);
-                var newHeight = (int)(image.Height * scale);
-                var x = (DESIRED_ICON_SIZE - newWidth) / 2;
-                var y = (DESIRED_ICON_SIZE - newHeight) / 2;
-                
-                graphics.DrawImage(image, x, y, newWidth, newHeight);
-                resized.Save(finalPath, ImageFormat.Png);
-            }
-            else
-            {
-                image.Save(finalPath, ImageFormat.Png);
-            }
-
-            Console.WriteLine($"   [OK] Icon saved to: {finalPath}");
-            return finalPath;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"   Failed to convert image: {ex.Message}");
+        if (ReadEntry(entry, MaxManifestBytes) is not { } data)
             return null;
-        }
-    }
-
-    /// <summary>
-    /// Saves a System.Drawing.Icon as PNG.
-    /// </summary>
-    private string? SaveIconAsPng(Icon icon, string? outputPath, string packageName)
-    {
         try
         {
-            var finalPath = GetOutputPath(outputPath, packageName);
-            
-            using var bitmap = icon.ToBitmap();
-            
-            // Resize to standard size if needed
-            if (bitmap.Width != DESIRED_ICON_SIZE || bitmap.Height != DESIRED_ICON_SIZE)
-            {
-                using var resized = new Bitmap(DESIRED_ICON_SIZE, DESIRED_ICON_SIZE);
-                using var graphics = Graphics.FromImage(resized);
-                graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
-                graphics.DrawImage(bitmap, 0, 0, DESIRED_ICON_SIZE, DESIRED_ICON_SIZE);
-                resized.Save(finalPath, ImageFormat.Png);
-            }
-            else
-            {
-                bitmap.Save(finalPath, ImageFormat.Png);
-            }
-
-            Console.WriteLine($"   [OK] Icon saved to: {finalPath}");
-            return finalPath;
+            using var reader = XmlReader.Create(new MemoryStream(data));
+            return XDocument.Load(reader);
         }
-        catch (Exception ex)
+        catch (XmlException)
         {
-            Console.WriteLine($"   Failed to save icon as PNG: {ex.Message}");
-            return null;
-        }
-    }
-
-    /// <summary>
-    /// Gets the output path for the PNG file.
-    /// </summary>
-    private static string GetOutputPath(string? outputPath, string packageName)
-    {
-        if (!string.IsNullOrEmpty(outputPath))
-        {
-            // If outputPath is a directory, append the package name
-            if (Directory.Exists(outputPath))
-            {
-                return Path.Combine(outputPath, $"{packageName}.png");
-            }
-            return outputPath;
-        }
-
-        // Default to temp directory
-        return Path.Combine(Path.GetTempPath(), $"{packageName}.png");
-    }
-
-    /// <summary>
-    /// Copies the extracted icon to the repo's icons directory.
-    /// </summary>
-    public string? CopyToRepo(string iconPath, string repoPath, string packageName)
-    {
-        try
-        {
-            var iconsDir = Path.Combine(repoPath, "icons");
-            Directory.CreateDirectory(iconsDir);
-
-            var destPath = Path.Combine(iconsDir, $"{packageName}.png");
-            File.Copy(iconPath, destPath, overwrite: true);
-
-            Console.WriteLine($"[INFO] Icon copied to repo: {destPath}");
-            return $"{packageName}.png";
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[WARN] Failed to copy icon to repo: {ex.Message}");
             return null;
         }
     }

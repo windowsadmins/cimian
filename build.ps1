@@ -214,6 +214,7 @@ $Global:CSharpTools = @{
     "cimitrigger"           = @{ Project = "cli/cimitrigger"; Type = "CLI" }
     "manifestutil"          = @{ Project = "cli/manifestutil"; Type = "CLI" }
     "repoclean"             = @{ Project = "cli/repoclean"; Type = "CLI" }
+    "iconimporter"          = @{ Project = "cli/iconimporter"; Type = "CLI" }
     "cimiwatcher"           = @{ Project = "cli/cimiwatcher"; Type = "CLI" }
     "cimistatus"            = @{ Project = "gui/CimianStatus"; Type = "GUI" }
 }
@@ -868,7 +869,7 @@ function Build-MsiPackage {
     $expectedExecutables = @(
         'cimiwatcher.exe', 'managedsoftwareupdate.exe', 'cimitrigger.exe', 'cimistatus.exe',
         'cimiimport.exe', 'cimipkg.exe', 'makecatalogs.exe', 'makepkginfo.exe', 'manifestutil.exe',
-        'repoclean.exe', 'Managed Software Center.exe'
+        'repoclean.exe', 'iconimporter.exe', 'Managed Software Center.exe'
     )
     foreach ($exe in $expectedExecutables) {
         if (-not (Test-Path (Join-Path $payloadDir $exe))) {
@@ -1189,7 +1190,7 @@ function Build-PkgPackage {
     $expectedExecutables = @(
         'cimiwatcher.exe', 'managedsoftwareupdate.exe', 'cimitrigger.exe', 'cimistatus.exe',
         'cimiimport.exe', 'cimipkg.exe', 'makecatalogs.exe', 'makepkginfo.exe', 'manifestutil.exe',
-        'repoclean.exe', 'Managed Software Center.exe'
+        'repoclean.exe', 'iconimporter.exe', 'Managed Software Center.exe'
     )
     $missingExecutables = @()
     foreach ($exe in $expectedExecutables) {

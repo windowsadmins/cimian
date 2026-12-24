@@ -37,6 +37,7 @@
     <ProjectReference Include="..\cli\makecatalogs\Cimian.CLI.makecatalogs.csproj" />
     <ProjectReference Include="..\cli\repoclean\Cimian.CLI.repoclean.csproj" />
     <ProjectReference Include="..\cli\cimiwatcher\Cimian.CLI.cimiwatcher.csproj" />
+    <ProjectReference Include="..\cli\iconimporter\Cimian.CLI.iconimporter.csproj" />
     <ProjectReference Include="..\cli\makepkginfo\Cimian.CLI.makepkginfo.csproj" />
     <ProjectReference Include="..\cli\cimitrigger\Cimian.CLI.cimitrigger.csproj" />
     <ProjectReference Include="..\cli\cimiimport\Cimian.CLI.cimiimport.csproj" />
