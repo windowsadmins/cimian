@@ -68,9 +68,8 @@ Two shell behaviours change the window automatically:
   (default 14), but the current build reads it without acting on it.
 
 An administrator can reorder or trim the navigation pane with `sidebar_items` in
-`C:\ProgramData\ManagedInstalls\preferences.yaml`. Only `software`, `categories`, `myitems`
-and `updates` are accepted — History cannot be included in a custom sidebar, though it stays
-reachable in the default list.
+`C:\ProgramData\ManagedInstalls\preferences.yaml`. Only `software`, `categories`, `myitems`,
+`updates` and `history` are accepted.
 
 `C:\ProgramData\ManagedInstalls\client_resources\branding.yaml`, or the matching machine
 policy values, set the app title, hero title, accent colour, logo, window icon, sidebar
@@ -219,9 +218,9 @@ rewrites them.
 ## Notifications
 
 MSC raises Windows toast notifications for updates available, install complete, install
-failed, restart required and logout required. The buttons on those toasts do nothing today —
-the activation handlers are empty — so treat toasts as notice-only and tell users to open
-MSC from the Start Menu.
+failed, restart required and logout required. Clicking one opens MSC on the item or
+the Updates page. **Restart Now** and **Log Out Now** do nothing yet: the user restarts or
+signs out from the Start menu.
 
 ## The administrator's view
 
@@ -299,13 +298,12 @@ mirrored down automatically; see
 - **`cimian://` deep links do not work.** The URI handling is written and the protocol is
   declared in a packaged app manifest, but MSC ships unpackaged and nothing registers the
   scheme, so no `cimian://` link resolves on an installed machine.
-- **Toast action buttons do nothing.** Clicking one produces no navigation and no install.
+- **Restart Now and Log Out Now do nothing** on a toast.
 - **No screenshots and no release notes.** The panels exist, but the client never publishes
   the data that fills them.
 - **Pre-install, pre-upgrade and pre-uninstall alert dialogs, blocking-application warnings
   and dependency lists are read from `InstallInfo.yaml` but never written into it**, so they
   do not appear.
-- **History cannot be added to a custom `sidebar_items` list.**
 - **No single-instance guard** — MSC can be launched more than once.
 - MSC does no work when the `CimianWatcher` service is stopped: requests are written and
   never consumed.

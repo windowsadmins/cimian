@@ -42,33 +42,9 @@ public class NotificationService : INotificationService
 
     private void OnNotificationInvoked(AppNotificationManager sender, AppNotificationActivatedEventArgs e)
     {
-        var args = e.Arguments;
-
-        // Handle different actions
-        if (args.TryGetValue("action", out var action))
-        {
-            _logger?.LogDebug("Notification action: {Action}", action);
-
-            switch (action)
-            {
-                case "viewUpdates":
-                    // Navigate to Updates page - handled by App.xaml.cs
-                    break;
-                case "viewItem":
-                    if (args.TryGetValue("item", out var itemName))
-                    {
-                        // Navigate to item detail - handled by App.xaml.cs
-                    }
-                    break;
-                case "restartNow":
-                    // Trigger restart - would need elevation
-                    break;
-                case "restartLater":
-                case "dismiss":
-                    // Dismiss notification
-                    break;
-            }
-        }
+        // This runs on a background thread; App moves to the window's thread.
+        if (NotificationRoute.For(e.Arguments) is { } page)
+            App.OpenFromNotification(page);
     }
 
     /// <inheritdoc />
@@ -76,6 +52,15 @@ public class NotificationService : INotificationService
     {
         try
         {
+            if (updateCount == 0)
+            {
+                AppNotificationManager.Default.Show(new AppNotificationBuilder()
+                    .AddArgument("action", "viewUpdates")
+                    .AddText("Your software is up to date")
+                    .BuildNotification());
+                return;
+            }
+
             var title = updateCount == 1 
                 ? "1 update available" 
                 : $"{updateCount} updates available";

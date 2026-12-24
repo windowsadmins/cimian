@@ -68,7 +68,7 @@ public class PreferencesService : IPreferencesService
                     if (prefs.SidebarItems is { Count: > 0 })
                     {
                         var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                            { "software", "categories", "myitems", "updates" };
+                            { "software", "categories", "myitems", "updates", "history" };
                         var valid = prefs.SidebarItems
                             .Where(s => allowed.Contains(s))
                             .Select(s => s.ToLowerInvariant())
