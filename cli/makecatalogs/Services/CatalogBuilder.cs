@@ -397,7 +397,7 @@ public class CatalogBuilder
 
     /// <summary>
     /// Drops every item with no name, which no manifest can refer to, and warns about it,
-    /// as Munki's makecatalogs does. An item with no version is kept with a warning.
+    /// as Munki's makecatalogs does. An item with no version is kept with a warning, and so is one with a supersedes key.
     /// </summary>
     public List<PkgsInfo> CheckIdentity(List<PkgsInfo> items)
     {
@@ -412,6 +412,10 @@ public class CatalogBuilder
 
             if (string.IsNullOrWhiteSpace(pkg.Version))
                 _warn($"{pkg.FilePath} is missing version key; clients cannot compare it with what is installed");
+
+            // Easy to expect here, because cimipkg's build-info.yaml has a key of that name.
+            if (pkg.Source?.Children.ContainsKey(new YamlScalarNode("supersedes")) == true)
+                _warn($"{pkg.FilePath} has a supersedes key, which clients ignore; list the old item under managed_uninstalls instead");
 
             named.Add(pkg);
         }

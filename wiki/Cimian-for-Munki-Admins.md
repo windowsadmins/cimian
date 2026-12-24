@@ -270,7 +270,7 @@ reported as externally managed, and no action of any kind is taken on them. See
 **`makecatalogs` validates little.** It leaves out a pkgsinfo with no `name`, and warns about
 a missing `version` and about two items in one catalog that clients cannot tell apart. It does
 not check `installs` entries, architecture strings, `restart_action` spellings or version
-strings. A key it does not know is copied into the catalog with no warning, so a misspelled
+strings. Apart from `supersedes`, a key it does not know is copied into the catalog with no warning, so a misspelled
 key looks like any other and does nothing on the client.
 
 **There is no icon importer.** Icons are copied into `icons/` by hand, or extracted by
