@@ -833,6 +833,9 @@ public class UpdateEngine : IDisposable
                 }
             }
 
+            // After every deferral rule: what needs a deferred item waits with it.
+            DeferDependentsOfDeferred(toInstall, toUpdate);
+
             // Precache: download optional items marked with precache=true
             // This runs before installations so precached items are ready if the user requests them
             await PrecacheOptionalItemsAsync(manifestItems, catalogMap, cancellationToken);
@@ -2392,9 +2395,9 @@ public class UpdateEngine : IDisposable
                     continue;
                 }
 
-                if (_diskDeferred.Contains(depItem.Name))
+                if (IsDeferred(depItem.Name))
                 {
-                    ConsoleLogger.Error($"Required dependency deferred for disk space: {depName} (for {itemName})");
+                    ConsoleLogger.Error($"Required dependency deferred: {depName} (for {itemName})");
                     outcomes.Add(CatalogService.RequirementFailureOutcome(item, dep, DateTime.UtcNow));
                     return false;
                 }
@@ -2597,7 +2600,7 @@ public class UpdateEngine : IDisposable
             if (_catalogMap.TryGetValue(updateKey, out var updateItem))
             {
                 var status = _statusService.CheckStatus(updateItem, "install", _config.CachePath);
-                if (status.NeedsAction && !_diskDeferred.Contains(updateItem.Name))
+                if (status.NeedsAction && !IsDeferred(updateItem.Name))
                 {
                     // Download the update item if not already downloaded
                     if (!downloadedPaths.ContainsKey(updateItem.Name))
@@ -2619,7 +2622,7 @@ public class UpdateEngine : IDisposable
                 else
                 {
                     LogDetail(status.NeedsAction
-                        ? $"Update item {updateItemName} deferred for disk space"
+                        ? $"Update item {updateItemName} is deferred"
                         : $"Update item {updateItemName} doesn't need action: {status.Reason}");
                 }
             }
@@ -3502,9 +3505,6 @@ public class UpdateEngine : IDisposable
     /// so the reported status can say "Pending" with a reason instead of defaulting to
     /// "Installed".
     /// </summary>
-    // Items deferred for disk space, so a dependency or update_for pass does not install them anyway.
-    private readonly HashSet<string> _diskDeferred = new(StringComparer.OrdinalIgnoreCase);
-
     /// <summary>
     /// Defers installs and updates that need more room than the disk has: twice installer.size,
     /// which is in bytes.
@@ -3527,10 +3527,48 @@ public class UpdateEngine : IDisposable
                     Cimian.Core.Models.StatusReasonCode.DiskSpace,
                     Cimian.Core.Models.DetectionMethod.None, null, true);
                 RecordDeferral(item, list, toInstall, toUpdate, reason, Cimian.Core.Models.StatusReasonCode.DiskSpace);
-                _diskDeferred.Add(item.Name);
                 list.RemoveAt(i);
             }
         }
+    }
+
+    private bool IsDeferred(string name) =>
+        _deferredByName.TryGetValue(name, out var deferral) && deferral.Kind != "uninstall";
+
+    /// <summary>
+    /// Holds back every install and update that requires a deferred item, directly or through
+    /// another held one, and records what it is waiting on.
+    /// </summary>
+    internal void DeferDependentsOfDeferred(List<CatalogItem> toInstall, List<CatalogItem> toUpdate)
+    {
+        bool held;
+        do
+        {
+            held = false;
+            foreach (var list in new[] { toInstall, toUpdate })
+            {
+                for (int i = list.Count - 1; i >= 0; i--)
+                {
+                    var item = list[i];
+                    var blocker = item.Requires
+                        .Select(r => CatalogService.SplitNameAndVersion(r).name)
+                        .FirstOrDefault(IsDeferred);
+                    if (blocker == null) continue;
+
+                    var reason = $"Waiting on {blocker}: {_deferredByName[blocker].Reason}";
+                    LogInfo($"Deferred: {item.Name} v{item.Version} ({reason})");
+                    _sessionLogger?.LogStatusCheck(
+                        item.Name, item.Version, "deferred",
+                        reason,
+                        Cimian.Core.Models.StatusReasonCode.DependencyMissing,
+                        Cimian.Core.Models.DetectionMethod.None, null, true);
+                    RecordDeferral(item, list, toInstall, toUpdate, reason, Cimian.Core.Models.StatusReasonCode.DependencyMissing);
+                    list.RemoveAt(i);
+                    held = true;
+                }
+            }
+        }
+        while (held);
     }
 
     private void RecordDeferral(

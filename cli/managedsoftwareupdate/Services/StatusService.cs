@@ -353,19 +353,37 @@ public class StatusService
             result.ReasonCode = StatusReasonCode.ScriptError;
             result.Error = installStatus.Error;
         }
-        else if (installStatus.NeedsAction)
-        {
-            result.Status = "removed";
-            result.NeedsAction = false;
-            result.Reason = "Not installed, nothing to remove";
-            result.ReasonCode = StatusReasonCode.NotInstalled;
-        }
         else
         {
-            result.Status = "pending";
-            result.NeedsAction = true;
-            result.Reason = "Installed, removal needed";
-            result.ReasonCode = installStatus.ReasonCode;
+            // "Needs install" also covers a copy that is there at another version, and that
+            // one still has to be removed.
+            var presence = !installStatus.NeedsAction ? null
+                // Cimian's own receipt, the only evidence for an item with no checks.
+                : installStatus is { DetectionMethod: DetectionMethod.ManagedInstalls, IsUpdate: true }
+                    ? new PresenceResult(true, installStatus.Reason)
+                    : SomeVersionInstalled(item, installStatus);
+
+            if (presence?.FailureReasonCode != null)
+            {
+                result.Status = "error";
+                result.NeedsAction = false;
+                result.Reason = $"Removal skipped, install detection failed: {presence.Reason}";
+                result.ReasonCode = presence.FailureReasonCode;
+            }
+            else if (presence is { Installed: false })
+            {
+                result.Status = "removed";
+                result.NeedsAction = false;
+                result.Reason = "Not installed, nothing to remove";
+                result.ReasonCode = StatusReasonCode.NotInstalled;
+            }
+            else
+            {
+                result.Status = "pending";
+                result.NeedsAction = true;
+                result.Reason = "Installed, removal needed";
+                result.ReasonCode = installStatus.ReasonCode;
+            }
         }
 
         return result;
@@ -2094,46 +2112,6 @@ if ($results.Count -gt 0) {{
     }
 
     /// <summary>
-    /// Checks if the system has a pending reboot
-    /// </summary>
-    /// <returns>True if a reboot is pending</returns>
-    public static bool IsPendingReboot()
-    {
-        try
-        {
-            // Check Windows Update pending reboot
-            using var wuKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired");
-            if (wuKey != null) return true;
-
-            // Check Component Based Servicing pending reboot
-            using var cbsKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending");
-            if (cbsKey != null) return true;
-
-            // Check Session Manager pending file rename operations
-            using var smKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager");
-            if (smKey != null)
-            {
-                var pendingOps = smKey.GetValue("PendingFileRenameOperations");
-                if (pendingOps is string[] ops && ops.Length > 0) return true;
-            }
-
-            // Check if SCCM/ConfigMgr says reboot is pending
-            using var ccmKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\CCM\ClientSDK\InProgress");
-            if (ccmKey != null)
-            {
-                var rebootPending = ccmKey.GetValue("RebootRequired");
-                if (rebootPending != null) return true;
-            }
-
-            return false;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    /// <summary>
     /// Checks if there's sufficient disk space for installation
     /// </summary>
     /// <param name="requiredBytes">Required space in bytes (from package size)</param>
@@ -2167,78 +2145,6 @@ if ($results.Count -gt 0) {{
             // On error, assume sufficient space
             return true;
         }
-    }
-
-    /// <summary>
-    /// Checks pending states for a package and returns appropriate status result if blocked
-    /// </summary>
-    /// <param name="item">The catalog item to check</param>
-    /// <param name="missingDependencies">List of missing dependencies (from external dependency check)</param>
-    /// <returns>StatusCheckResult if blocked by pending conditions, null otherwise</returns>
-    public StatusCheckResult? CheckPendingConditions(CatalogItem item, IEnumerable<string>? missingDependencies = null)
-    {
-        // Check blocking apps
-        if (CheckBlockingApps(item.BlockingApps, out var runningApps))
-        {
-            return new StatusCheckResult
-            {
-                Status = "pending",
-                NeedsAction = true,
-                Reason = $"Waiting for {string.Join(", ", runningApps)} to close",
-                ReasonCode = StatusReasonCode.BlockingApps,
-                DetectionMethod = DetectionMethod.None,
-                TargetVersion = item.Version
-            };
-        }
-
-        // Check pending reboot
-        if (IsPendingReboot())
-        {
-            return new StatusCheckResult
-            {
-                Status = "pending",
-                NeedsAction = true,
-                Reason = "System requires reboot before installation can proceed",
-                ReasonCode = StatusReasonCode.PendingReboot,
-                DetectionMethod = DetectionMethod.None,
-                TargetVersion = item.Version
-            };
-        }
-
-        // Check missing dependencies
-        var deps = missingDependencies?.ToList();
-        if (deps != null && deps.Count > 0)
-        {
-            return new StatusCheckResult
-            {
-                Status = "pending",
-                NeedsAction = true,
-                Reason = $"Waiting for dependencies: {string.Join(", ", deps)}",
-                ReasonCode = StatusReasonCode.DependencyMissing,
-                DetectionMethod = DetectionMethod.None,
-                TargetVersion = item.Version
-            };
-        }
-
-        // Check disk space
-        var installerSize = item.Installer.Size ?? 0;
-        if (installerSize > 0 && !HasSufficientDiskSpace(installerSize, null, out var availableBytes))
-        {
-            var requiredMb = installerSize / (1024 * 1024);
-            var availableMb = availableBytes / (1024 * 1024);
-            return new StatusCheckResult
-            {
-                Status = "pending",
-                NeedsAction = true,
-                Reason = $"Insufficient disk space (need {requiredMb}MB, have {availableMb}MB)",
-                ReasonCode = StatusReasonCode.DiskSpace,
-                DetectionMethod = DetectionMethod.None,
-                TargetVersion = item.Version
-            };
-        }
-
-        // No pending conditions blocking installation
-        return null;
     }
 
     #endregion
