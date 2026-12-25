@@ -175,8 +175,10 @@ or not a ProductCode is declared, because removal can fall back to the registry
 
 Removal takes dependents with it as `processRemoval` does: installed items that require the item
 go first, installed `update_for` items go with it, and the item stays if a dependent is a managed
-install or is not removable. Two differences: a dependent whose status check fails also keeps the
-item, and automatic removal never takes what a listed item requires.
+install or is not removable. It differs in being more cautious: a refused item takes no dependent
+with it, a dependent whose status check fails keeps the item, nothing unasked for is removed on a
+run where a manifest could not be fetched, and neither automatic removal nor a user's removal takes
+what a mandated item requires.
 
 ## Conditions
 

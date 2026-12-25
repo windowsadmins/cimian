@@ -456,6 +456,8 @@ public class UpdateEngine : IDisposable
 
             // Go parity: pkg/status.DeduplicateManifestItems - deduplicate before processing
             var rawCount = manifestItems.Count;
+            // Kept from before the lists are merged, where another action can hide it.
+            _mandatedNames = MandatedNames(manifestItems);
             manifestItems = _manifestService.DeduplicateItems(manifestItems);
             if (manifestItems.Count < rawCount)
             {
@@ -3535,6 +3537,15 @@ public class UpdateEngine : IDisposable
         }
     }
 
+    private List<string> _mandatedNames = new();
+
+    /// <summary>Items an administrator requires to be present, as MergeSelfServeInto reads them.</summary>
+    private static List<string> MandatedNames(IEnumerable<ManifestItem> items) => items
+        .Where(m => m.Action?.ToLowerInvariant() is "install" or "profile" or "app"
+            && !m.PromotedFromOptional && m.SourceManifest != "dependency")
+        .Select(m => m.Name)
+        .ToList();
+
     // This run's removals and what was refused, by name.
     private readonly Dictionary<string, PlannedRemoval> _removalPlan = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _removalRefusals = new(StringComparer.OrdinalIgnoreCase);
@@ -3578,12 +3589,18 @@ public class UpdateEngine : IDisposable
         // Munki processes managed_uninstalls before managed_updates and Self Service, so only
         // managed_installs holds an item against them. A Self Service removal comes last.
         var managed = Held(m => m.Action?.ToLowerInvariant() == "install" && !m.PromotedFromOptional);
+        // A user's removal, and an automatic one, never takes what an administrator requires,
+        // whether or not this computer meets that item's conditions today.
+        var mandatedSeeds = _mandatedNames.Concat(MandatedNames(manifestItems)).ToList();
+        var mandated = mandatedSeeds.Concat(CatalogService.BuildDependencyClosure(mandatedSeeds, catalogMap)).ToList();
         var anyInstall = Held(Installs);
+        anyInstall.UnionWith(mandated);
         // Automatic removals are of items no manifest names, so what any listed item needs stays.
         var automatic = Held(m => Installs(m) && !requested.Contains(m.Name));
+        automatic.UnionWith(mandated);
 
         var planner = new RemovalPlanner(catalogMap,
-            item => _statusService.FindInstalled(item, _config.CachePath), requested);
+            item => _statusService.FindInstalled(item, _config.CachePath), requested, _manifestService.FetchFailed);
         foreach (var item in toUninstall)
         {
             var entry = entries.GetValueOrDefault(item.Name);

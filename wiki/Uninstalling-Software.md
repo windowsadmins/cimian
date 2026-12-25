@@ -158,6 +158,8 @@ The item is **not removed** when:
 - it is listed in `managed_installs`, or a managed install requires it;
 - something installed that requires it is listed in `managed_installs`, is not removable, or
   cannot be checked;
+- a manifest could not be fetched this run, and something installed that was not itself asked to
+  be removed requires or updates it. The next run tries again;
 - something that has to go first fails to uninstall, or is deferred by an install window, a
   blocking application or an active user. It waits until that one is gone.
 
@@ -167,7 +169,13 @@ hold the item back.
 Which installs hold an item depends on where the removal came from. Against `managed_uninstalls`
 only `managed_installs` does, so a dependent that is only in `managed_updates` or chosen in Self
 Service is removed. A user's removal request is refused while any install needs the item, and
-automatic and unused-software removal never take what a listed item requires. While an item is
+automatic and unused-software removal never take what a listed item requires. Neither of those
+two ever takes what an administrator's `managed_installs`, `managed_profiles` or `managed_apps`
+entry requires, even where this computer does not meet that item's OS, agent version or
+`installable_condition`.
+
+When the removal is refused while planning, nothing is removed on its behalf. A removal that
+fails or is deferred later can still leave items that were due to go first already gone. While an item is
 being removed, or is in `managed_uninstalls`, a Self Service or `managed_updates` item that
 requires it is not installed and reports `Pending` with the reason.
 

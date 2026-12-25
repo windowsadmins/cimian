@@ -348,4 +348,125 @@ public class RemovalDependentsTests : IDisposable
         Assert.Empty(_toUninstall);
         Assert.Contains(plugin.Name, deferred[app.Name].Reason);
     }
+
+    private void FailManifestFetch()
+    {
+        var manifests = typeof(UpdateEngine).GetField("_manifestService", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(_engine)!;
+        typeof(ManifestService).GetProperty(nameof(ManifestService.FetchFailed))!.SetValue(manifests, true);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AfterAFailedManifestFetch_NothingUnrequestedIsRemoved(bool update)
+    {
+        var app = Item("App");
+        var other = Item("Other");
+        if (update) other.UpdateFor = new() { app.Name };
+        else other.Requires = new() { app.Name };
+        Catalog(app, other);
+        Remove(app);
+        FailManifestFetch();
+
+        Plan();
+
+        Assert.Empty(_toUninstall);
+        var reported = Assert.Single(Report());
+        Assert.Equal(StatusReasonCode.RemovalBlocked, reported.StatusReasonCode);
+        Assert.Contains("manifest could not be fetched", reported.StatusReason);
+    }
+
+    [Fact]
+    public void AfterAFailedManifestFetch_RequestedDependentsStillGo()
+    {
+        var app = Item("App");
+        var plugin = Item("Plugin");
+        plugin.Requires = new() { app.Name };
+        Catalog(app, plugin);
+        Remove(app);
+        Remove(plugin);
+        FailManifestFetch();
+
+        Plan();
+
+        Assert.Equal(new[] { "Plugin", "App" }, Planned());
+    }
+
+    [Theory]
+    [InlineData("os", true)]
+    [InlineData("agent", true)]
+    [InlineData("condition", true)]
+    [InlineData("os", false)]
+    public void MandatedItemThatIsNotEligibleHere_IsNeverTakenByAUserOrAutomaticRemoval(string filter, bool selfServe)
+    {
+        var app = Item("App");
+        var mandated = Item("Mandated");
+        mandated.Requires = new() { app.Name };
+        if (filter == "os") mandated.MinimumOsVersion = "99.0";
+        if (filter == "agent") mandated.MinimumCimianVersion = "9999.1.1";
+        if (filter == "condition") mandated.InstallableConditionMet = false;
+        Catalog(app, mandated);
+        Listed(mandated, "install");
+        if (selfServe) Listed(app, "uninstall", selfServe: true);
+        _toUninstall.Add(app);
+
+        Plan();
+
+        Assert.Empty(_toUninstall);
+    }
+
+    [Fact]
+    public void RefusedRemoval_TakesNoDependentWithIt()
+    {
+        var app = Item("App");
+        var first = Item("Addon");
+        first.Requires = new() { app.Name };
+        var blocked = Item("Blocked");
+        blocked.Requires = new() { app.Name };
+        blocked.Uninstallable = false;
+        Catalog(app, first, blocked);
+        Remove(app);
+
+        Plan();
+
+        Assert.Empty(_toUninstall);
+    }
+
+    [Fact]
+    public void RefusedRemoval_StillRemovesWhatWasAskedForItself()
+    {
+        var app = Item("App");
+        var first = Item("Addon");
+        first.Requires = new() { app.Name };
+        var blocked = Item("Blocked");
+        blocked.Requires = new() { app.Name };
+        blocked.Uninstallable = false;
+        Catalog(app, first, blocked);
+        Remove(app);
+        Remove(first);
+
+        Plan();
+
+        Assert.Equal(new[] { "Addon" }, Planned());
+    }
+
+    [Fact]
+    public void RefusedUpdate_TakesNoDependentWithIt_AndItsBaseStillGoes()
+    {
+        var app = Item("App");
+        var patch = Item("Patch");
+        patch.UpdateFor = new() { app.Name };
+        var onPatch = Item("Addon");
+        onPatch.Requires = new() { patch.Name };
+        var blocked = Item("Blocked");
+        blocked.Requires = new() { patch.Name };
+        blocked.Uninstallable = false;
+        Catalog(app, patch, onPatch, blocked);
+        Remove(app);
+
+        Plan();
+
+        Assert.Equal(new[] { "App" }, Planned());
+    }
 }
