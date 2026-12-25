@@ -4357,6 +4357,8 @@ public class UpdateEngine : IDisposable
         {
             ConsoleLogger.Warn("Restart recommended - please restart your computer to complete updates");
             _sessionLogger?.Log("INFO", "Restart recommended (interactive mode - not forcing)");
+            // The user's own run: Managed Software Center offers the restart.
+            _statusReporter?.RestartRequired();
         }
     }
 
@@ -4371,30 +4373,32 @@ public class UpdateEngine : IDisposable
 
         if (_auto || _isBootstrap)
         {
-            ConsoleLogger.Warn("Forcing user logout to complete software updates...");
-            _sessionLogger?.Log("INFO", "Forcing user logout (auto/bootstrap mode)");
+            ConsoleLogger.Warn("Signing out users to complete software updates (5 minute warning)...");
+            _sessionLogger?.Log("INFO", "Signing out users (auto/bootstrap mode)");
 
-            try
+            var result = SessionSignOut.Run(new WtsUserSessions(), Thread.Sleep);
+            foreach (var session in result.SignedOut)
             {
-                var psi = new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = "shutdown.exe",
-                    Arguments = "/l",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                };
-                System.Diagnostics.Process.Start(psi);
-                _sessionLogger?.Log("INFO", "User logout initiated via shutdown.exe /l");
+                ConsoleLogger.Info($"Signed out {session.User} (session {session.Id})");
             }
-            catch (Exception ex)
+            foreach (var session in result.LeftSignedIn)
             {
-                ConsoleLogger.Error($"Failed to initiate user logout: {ex.Message}");
+                ConsoleLogger.Warn($"{session.User} has a disconnected session, left signed in (session {session.Id})");
+            }
+            foreach (var error in result.Errors)
+            {
+                ConsoleLogger.Error(error);
+            }
+            if (result.SignedOut.Count == 0 && result.Errors.Count == 0)
+            {
+                ConsoleLogger.Info("No active user session to sign out");
             }
         }
         else
         {
             ConsoleLogger.Warn("Logout recommended - please log out and back in to complete updates");
             _sessionLogger?.Log("INFO", "Logout recommended (interactive mode - not forcing)");
+            _statusReporter?.LogoutRequired();
         }
     }
 

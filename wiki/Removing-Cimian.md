@@ -45,6 +45,7 @@ the task and the PATH entry.
 - The `C:\Program Files\Cimian` entry from the machine PATH.
 - The registry key `HKLM\SOFTWARE\Cimian`, including the `AuthHeader` credential if one
   was stored there.
+- The `cimian://` link scheme, `HKLM\SOFTWARE\Classes\cimian`.
 - Everything the MSI installed under `C:\Program Files\Cimian`.
 
 Each of those steps is written to continue on failure so a partial problem cannot block

@@ -96,6 +96,9 @@ if you use Basic authentication against the repo.
 **A Start Menu shortcut.** `Managed Software Center.lnk` under a `Cimian` folder in the
 All Users Start Menu.
 
+**The `cimian://` link scheme.** `HKLM\SOFTWARE\Classes\cimian` opens links in Managed
+Software Center; see [Links](Managed-Software-Center#links).
+
 ## Installing silently
 
 Install from an elevated prompt. Pick up the MSI by pattern rather than typing a dated

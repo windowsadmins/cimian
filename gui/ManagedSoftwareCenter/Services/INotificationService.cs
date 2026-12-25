@@ -38,6 +38,12 @@ public interface INotificationService
     void ShowLogoutRequired();
 
     /// <summary>
+    /// Restarts or signs out for a clicked notification button. False when the button
+    /// belongs to an earlier boot or sign-in and was ignored.
+    /// </summary>
+    bool PerformPowerAction(PowerActionKind action, IDictionary<string, string> arguments);
+
+    /// <summary>
     /// Clear all notifications from this app
     /// </summary>
     void ClearAllNotifications();

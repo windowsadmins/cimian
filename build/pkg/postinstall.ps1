@@ -194,6 +194,21 @@ try {
         Write-Warning "Failed to create Start Menu shortcut: $_"
     }
 
+    # cimian:// links open Managed Software Center (idempotent). The link is the only
+    # argument, quoted; the app reads it as a page to show and nothing else.
+    try {
+        $mscExe = Join-Path $InstallDir "Managed Software Center.exe"
+        $protocolKey = "HKLM:\SOFTWARE\Classes\cimian"
+        New-Item -Path "$protocolKey\DefaultIcon" -Force | Out-Null
+        New-Item -Path "$protocolKey\shell\open\command" -Force | Out-Null
+        Set-ItemProperty -Path $protocolKey -Name "(default)" -Value "URL:Managed Software Center" -Type String
+        Set-ItemProperty -Path $protocolKey -Name "URL Protocol" -Value "" -Type String
+        Set-ItemProperty -Path "$protocolKey\DefaultIcon" -Name "(default)" -Value "`"$mscExe`",0" -Type String
+        Set-ItemProperty -Path "$protocolKey\shell\open\command" -Name "(default)" -Value "`"$mscExe`" `"%1`"" -Type String
+    } catch {
+        Write-Warning "Failed to register the cimian:// protocol: $_"
+    }
+
     Write-Host "CimianTools postinstall completed ($phase)" -ForegroundColor Green
 }
 catch {

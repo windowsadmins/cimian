@@ -192,7 +192,9 @@ In order:
 19. Write the reports and `InstallInfo.yaml`, run the postflight script, then end
     the session.
 20. In `auto` and `bootstrap` runs, perform a restart or logout if a processed item
-    requires one. Restart takes precedence over logout.
+    requires one. Restart takes precedence over logout. Any other run only recommends
+    it; when Managed Software Center started the run, it offers **Restart Now** or **Log
+    Out Now** in a [notification](Managed-Software-Center#notifications).
 
 A session that crashes with an unhandled exception ends without running
 postflight.

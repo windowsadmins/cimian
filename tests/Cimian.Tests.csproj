@@ -26,6 +26,7 @@
   <!-- Plain C# from the WinUI app, which this project cannot reference. -->
   <ItemGroup>
     <Compile Include="..\gui\ManagedSoftwareCenter\Services\NotificationRoute.cs" Link="ManagedSoftwareCenter\NotificationRoute.cs" />
+    <Compile Include="..\gui\ManagedSoftwareCenter\Services\PowerAction.cs" Link="ManagedSoftwareCenter\PowerAction.cs" />
   </ItemGroup>
 
   <ItemGroup>

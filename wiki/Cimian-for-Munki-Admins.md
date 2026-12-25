@@ -293,11 +293,6 @@ package lists, and keeps every other key when it saves. `conditional_items`,
 `featured_items`, `default_installs`, `managed_profiles` and `managed_apps` are edited by
 hand.
 
-**Managed Software Center is not fully wired.** `cimian://` deep links are implemented in
-the application but the protocol is not registered by any installer, so they do not work in
-a normal install. The Restart Now and
-Log Out Now buttons on toast notifications do nothing.
-
 **The proxy works differently.** Munki follows the Mac's system proxy unless
 `IgnoreSystemProxies` is set. Cimian reads the `HTTPS_PROXY` and `NO_PROXY` environment
 variables first, then the Windows proxy settings of the SYSTEM account, and has no key to

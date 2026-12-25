@@ -194,6 +194,12 @@ function Remove-RegistryKeys {
     Write-Log "Removing Cimian registry keys..." "INFO"
     
     try {
+        $protocolKey = "HKLM:\SOFTWARE\Classes\cimian"
+        if (Test-Path $protocolKey) {
+            Remove-Item -Path $protocolKey -Recurse -Force -ErrorAction Stop
+            Write-Log "Removed cimian:// protocol" "SUCCESS"
+        }
+
         $registryPath = "HKLM:\SOFTWARE\Cimian"
         
         if (Test-Path $registryPath) {

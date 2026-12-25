@@ -255,6 +255,14 @@ public class ProgressServer : IProgressPipeClient, IDisposable
                 progress.Message = goMessage.Message ?? string.Empty;
                 break;
 
+            case Cimian.Core.Services.StatusMessageTypes.RestartRequired:
+                progress.Type = ProgressMessageType.RestartRequired;
+                break;
+
+            case Cimian.Core.Services.StatusMessageTypes.LogoutRequired:
+                progress.Type = ProgressMessageType.LogoutRequired;
+                break;
+
             case "quit":
                 progress.Type = ProgressMessageType.Complete;
                 progress.Message = "Complete";

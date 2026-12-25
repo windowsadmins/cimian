@@ -95,7 +95,7 @@ A slide with an `href` opens it when clicked:
 | `cimian://category/<name>`                                                                            | Software page filtered to that category                                   |
 | `cimian://updatedetail/<name>`                                                                        | Update detail page                                                        |
 | `cimian://updates`, `categories`, `myitems`, `history`, `software`                                    | That page                                                                 |
-| `munki://detail-<name>`, `category-<name>`, `updatedetail-<name>`, `updates`, `categories`, `myitems` | The same pages, so links from a Munki `showcase_template.html` carry over |
+| `munki://detail-<name>`, `category-<name>`, `updatedetail-<name>`, `updates`, `categories`, `myitems` | The same pages, with or without `.html`, so links from a Munki `showcase_template.html` carry over |
 | `http://…`, `https://…`                                                                               | Default browser                                                           |
 
 Any other link, including `file:` and `javascript:`, is ignored and the slide is

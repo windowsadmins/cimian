@@ -29,6 +29,11 @@ public static class Program
 
             ComWrappersSupport.InitializeComWrappers();
 
+            // One window per user: a second start, such as a clicked link, hands what it
+            // was asked for to the running app and ends.
+            if (SingleInstance.RedirectToRunningApp(Log))
+                return;
+
             Log("COM wrappers initialized. Starting application...");
 
             Application.Start(p =>

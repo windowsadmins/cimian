@@ -52,6 +52,9 @@ public sealed record BrandingLink(BrandingLinkKind Kind, Uri Uri)
         var cut = page.IndexOfAny(['?', '#']);
         if (cut >= 0)
             page = page[..cut];
+        // Munki's own template writes detail-Name.html.
+        if (page.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+            page = page[..^".html".Length];
 
         static BrandingLink Internal(string path) =>
             new(BrandingLinkKind.Internal, new Uri($"cimian://{path}"));
