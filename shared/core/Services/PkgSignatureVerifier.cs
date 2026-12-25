@@ -2,11 +2,10 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using Cimian.CLI.managedsoftwareupdate.Models;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
-namespace Cimian.CLI.managedsoftwareupdate.Services;
+namespace Cimian.Core.Services;
 
 /// <summary>
 /// Verifies the signature of a .pkg package, as cimipkg writes it: a signature block at the
@@ -14,7 +13,7 @@ namespace Cimian.CLI.managedsoftwareupdate.Services;
 /// file and over every byte of build-info.yaml ahead of the block. Anything that cannot be
 /// read or is not understood fails.
 /// </summary>
-internal static class PkgSignatureVerifier
+public static class PkgSignatureVerifier
 {
     private const string BuildInfoName = "build-info.yaml";
     private const string CodeSigningOid = "1.3.6.1.5.5.7.3.3";
@@ -143,7 +142,7 @@ internal static class PkgSignatureVerifier
     /// Splits build-info.yaml at its last top-level "signature:" line. Everything after that
     /// line has to belong to the block, because only what comes before it is signed.
     /// </summary>
-    private static (byte[] Body, PkgSignatureInfo? Signature) SplitSignature(byte[] buildInfo)
+    private static (byte[] Body, SignatureBlock? Signature) SplitSignature(byte[] buildInfo)
     {
         var header = "\nsignature:"u8;
         var start = buildInfo.AsSpan().LastIndexOf(header);
@@ -166,9 +165,26 @@ internal static class PkgSignatureVerifier
             .WithNamingConvention(UnderscoredNamingConvention.Instance)
             .IgnoreUnmatchedProperties()
             .Build()
-            .Deserialize<PkgBuildInfo>(block);
+            .Deserialize<SignedBuildInfo>(block);
 
         return (buildInfo[..start], parsed?.Signature);
+    }
+
+    private sealed class SignedBuildInfo
+    {
+        public SignatureBlock? Signature { get; set; }
+    }
+
+    private sealed class SignatureBlock
+    {
+        [YamlMember(Alias = "signature_algorithm")]
+        public string? SignatureAlgorithm { get; set; }
+
+        [YamlMember(Alias = "signature")]
+        public string? Signature { get; set; }
+
+        [YamlMember(Alias = "signer_certificate")]
+        public string? SignerCertificate { get; set; }
     }
 
     private static bool VerifyBytes(X509Certificate2 certificate, string algorithm, byte[] message, byte[] signature)

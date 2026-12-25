@@ -4,6 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Cimian.CLI.managedsoftwareupdate.Models;
 using Cimian.CLI.managedsoftwareupdate.Services;
+using Cimian.Core.Services;
 using Xunit;
 
 namespace Cimian.Tests.Managedsoftwareupdate;
@@ -266,4 +267,83 @@ public sealed class PkgSignatureTests : IDisposable
     [Fact]
     public void NotRequired_AllowsAnUnsignedPackage() =>
         Assert.True(Installer(false).CheckPkgSignature("x", Package(Body, Files())).Allowed);
+
+    private (string Flag, SelfUpdateService.SelfUpdateMetadata Metadata) Scheduled(string package)
+    {
+        var flag = Path.Combine(_dir, $"{Guid.NewGuid():N}.flag");
+        File.WriteAllText(flag, $"Item: Cimian\nInstallerType: pkg\nLocalFile: {package}\n");
+        return (flag, new SelfUpdateService.SelfUpdateMetadata { Item = "Cimian", InstallerType = "pkg", LocalFile = package });
+    }
+
+    private string? Prepare((string Flag, SelfUpdateService.SelfUpdateMetadata Metadata) scheduled,
+        X509Certificate2 signer, string? untrusted = null) =>
+        SelfUpdateService.PrepareInstaller(scheduled.Flag, scheduled.Metadata,
+            new PkgSignatureSettings { PkgRequireSignature = true, PkgAllowedSigners = [signer.Thumbprint] },
+            Path.Combine(_dir, "staging"), _ => untrusted, _ => { }, new X509Certificate2Collection(signer));
+
+    [Fact]
+    public void SelfUpdate_RunsACopyThatALaterDownloadCannotChange()
+    {
+        using var signer = Certificate();
+        var package = Package(Sign(signer, Files()), Files());
+        var original = File.ReadAllBytes(package);
+
+        var staged = Prepare(Scheduled(package), signer);
+        File.WriteAllText(package, "overwritten");
+
+        Assert.NotNull(staged);
+        Assert.NotEqual(package, staged);
+        Assert.Equal(original, File.ReadAllBytes(staged));
+    }
+
+    [Fact]
+    public void SelfUpdate_FileSwappedAfterTheCheck_IsRefusedAndDiscarded()
+    {
+        using var signer = Certificate();
+        var package = Package(Sign(signer, Files()), Files());
+        Assert.True(Installer(true, signer.Thumbprint)
+            .CheckPkgSignature("Cimian", package, new X509Certificate2Collection(signer)).Allowed);
+        var scheduled = Scheduled(package);
+
+        File.Copy(Package(Body, Files()), package, overwrite: true);
+
+        Assert.Null(Prepare(scheduled, signer));
+        Assert.False(File.Exists(package));
+        Assert.False(File.Exists(scheduled.Flag));
+        Assert.Empty(Directory.GetFiles(Path.Combine(_dir, "staging")));
+    }
+
+    [Fact]
+    public void SelfUpdate_StagingFolderOthersCanWrite_IsRefused()
+    {
+        using var signer = Certificate();
+        var scheduled = Scheduled(Package(Sign(signer, Files()), Files()));
+
+        Assert.Null(Prepare(scheduled, signer, untrusted: "Users can write it"));
+    }
+
+    [Fact]
+    public void RejectedPackage_ClearsOnlyAFlagThatNamesIt()
+    {
+        var rejected = Package(Body, Files());
+        var stale = Scheduled(rejected);
+        var other = Scheduled(Package(Body, Files()));
+
+        SelfUpdateService.DiscardRejected(other.Flag, rejected);
+        Assert.True(File.Exists(other.Flag));
+        Assert.False(File.Exists(rejected));
+
+        SelfUpdateService.DiscardRejected(stale.Flag, rejected);
+        Assert.False(File.Exists(stale.Flag));
+    }
+
+    [Fact]
+    public void SelfUpdateSettings_AreReadFromConfigYaml()
+    {
+        var settings = PkgSignatureSettings.Parse(
+            "SoftwareRepoURL: https://example.com\nPkgRequireSignature: true\nPkgAllowedSigners:\n  - ABC\n");
+
+        Assert.True(settings.PkgRequireSignature);
+        Assert.Equal(["ABC"], settings.PkgAllowedSigners);
+    }
 }

@@ -307,12 +307,6 @@ public class PkgSignatureInfo
     [YamlMember(Alias = "signed_hash")]
     public string? SignedHash { get; set; }
 
-    [YamlMember(Alias = "signature_algorithm")]
-    public string? SignatureAlgorithm { get; set; }
-
-    [YamlMember(Alias = "signer_certificate")]
-    public string? SignerCertificate { get; set; }
-
     [YamlMember(Alias = "certificate")]
     public PkgCertificateInfo? Certificate { get; set; }
 }

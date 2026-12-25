@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace Cimian.Core.Services;
@@ -12,6 +13,10 @@ public static class SelfUpdateService
     private static readonly string SelfUpdateFlagFile = CimianPaths.SelfUpdateFlagFile;
     private static readonly string SelfUpdateBackupDir = CimianPaths.SelfUpdateBackupDir;
     private static readonly string CimianInstallDir = CimianPaths.CimianInstallDir;
+
+    // Downloads never write here, and it inherits ManagedInstalls' administrators-only write.
+    private static readonly string SelfUpdateStagingDir =
+        Path.Combine(CimianPaths.ManagedInstallsRoot, "SelfUpdateStaging");
 
     /// <summary>
     /// Metadata parsed from the self-update flag file
@@ -74,6 +79,89 @@ public static class SelfUpdateService
         }
         return true;
     }
+
+    /// <summary>
+    /// Deletes a package that failed its signature check, and the pending flag when it names
+    /// that file, so nothing installs it later.
+    /// </summary>
+    public static void DiscardRejected(string localFile) => DiscardRejected(SelfUpdateFlagFile, localFile);
+
+    internal static void DiscardRejected(string flagFile, string localFile)
+    {
+        try
+        {
+            if (File.Exists(flagFile)
+                && string.Equals(ParseMetadata(File.ReadAllText(flagFile)).LocalFile, localFile, StringComparison.OrdinalIgnoreCase))
+            {
+                File.Delete(flagFile);
+            }
+            File.Delete(localFile);
+        }
+        catch (Exception ex)
+        {
+            ConsoleLogger.Error($"Failed to discard the rejected self-update {localFile}: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// The file to hand to the installer, checked at the moment of use. Where a signature is
+    /// required, a .pkg is first copied where downloads cannot overwrite it, and the copy is
+    /// what is verified and run. Null means the package was refused and discarded.
+    /// </summary>
+    internal static string? PrepareInstaller(
+        string flagFile,
+        SelfUpdateMetadata metadata,
+        PkgSignatureSettings settings,
+        string stagingDir,
+        Func<string, string?> untrustedStaging,
+        Action<string> log,
+        X509Certificate2Collection? trustedRoots = null)
+    {
+        var isPkg = metadata.InstallerType.Equals("pkg", StringComparison.OrdinalIgnoreCase)
+            || metadata.LocalFile.EndsWith(".pkg", StringComparison.OrdinalIgnoreCase);
+        if (!isPkg || !settings.PkgRequireSignature)
+        {
+            return metadata.LocalFile;
+        }
+
+        string problem;
+        try
+        {
+            if (Directory.Exists(stagingDir))
+            {
+                Directory.Delete(stagingDir, recursive: true);
+            }
+            Directory.CreateDirectory(stagingDir);
+
+            var staged = Path.Combine(stagingDir, Path.GetFileName(metadata.LocalFile));
+            var reason = untrustedStaging(stagingDir);
+            if (reason == null)
+            {
+                File.Copy(metadata.LocalFile, staged);
+                var (valid, details) = PkgSignatureVerifier.Verify(staged, settings.PkgAllowedSigners, trustedRoots);
+                if (valid)
+                {
+                    log($"Signature verified: {details}");
+                    return staged;
+                }
+                File.Delete(staged);
+                reason = details;
+            }
+            problem = reason;
+        }
+        catch (Exception ex)
+        {
+            problem = ex.Message;
+        }
+
+        log($"Refusing self-update, package signature required: {problem}");
+        DiscardRejected(flagFile, metadata.LocalFile);
+        return null;
+    }
+
+    private static string? PrepareInstaller(SelfUpdateMetadata metadata, Action<string> log) =>
+        PrepareInstaller(SelfUpdateFlagFile, metadata, PkgSignatureSettings.Load(), SelfUpdateStagingDir,
+            dir => ManagedInstallsSecurity.IsAdminOnly(dir, out var reason) ? null : reason, log);
 
     /// <summary>
     /// Schedules a self-update to be performed on next service restart
@@ -162,6 +250,12 @@ public static class SelfUpdateService
             return false;
         }
 
+        var installerFile = PrepareInstaller(metadata, log);
+        if (installerFile == null)
+        {
+            return false;
+        }
+
         if (!CreateBackup())
         {
             log("Failed to create backup before self-update");
@@ -198,7 +292,7 @@ public static class SelfUpdateService
                     return false;
                 }
                 fileName = sbinInstaller;
-                arguments = $"--pkg \"{metadata.LocalFile}\" --target / --verbose";
+                arguments = $"--pkg \"{installerFile}\" --target / --verbose";
                 break;
             }
             default:
@@ -269,6 +363,12 @@ public static class SelfUpdateService
             return false;
         }
 
+        var installerFile = PrepareInstaller(metadata, ConsoleLogger.Info);
+        if (installerFile == null)
+        {
+            return false;
+        }
+
         // Create backup of current installation
         if (!CreateBackup())
         {
@@ -287,7 +387,7 @@ public static class SelfUpdateService
         bool success = metadata.InstallerType.ToLowerInvariant() switch
         {
             "msi" => PerformMsiUpdate(metadata.LocalFile, metadata.Item),
-            "pkg" => PerformPkgUpdate(metadata.LocalFile, metadata.Item),
+            "pkg" => PerformPkgUpdate(installerFile, metadata.Item),
             "nupkg" => PerformNupkgUpdate(metadata.LocalFile, metadata.Item),
             _ => HandleUnsupportedInstaller(metadata.InstallerType)
         };

@@ -881,6 +881,7 @@ public class UpdateEngine : IDisposable
                         if ((item.Installer.Type ?? "pkg").Equals("pkg", StringComparison.OrdinalIgnoreCase)
                             && !_installerService.CheckPkgSignature(item.Name, localFile).Allowed)
                         {
+                            SelfUpdateService.DiscardRejected(localFile);
                             continue;
                         }
 
