@@ -4402,9 +4402,7 @@ public class UpdateEngine : IDisposable
             }
             foreach (var session in result.LeftSignedIn)
             {
-                var note = $"Sign-out not forced, left signed in: {SessionSignOut.Describe(session)}";
-                ConsoleLogger.Warn(note);
-                _sessionLogger?.Log("WARN", note);
+                ConsoleLogger.Warn($"Sign-out not forced, left signed in: {SessionSignOut.Describe(session)}");
             }
             if (result.LeftSignedIn.Any(s => s.MayBeInUse))
             {
