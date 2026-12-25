@@ -104,8 +104,9 @@ triggers `shutdown.exe /r /t 300` — a real reboot with a five-minute grace per
 notification. In an interactive non-bootstrap, non-`--auto` run the client only logs a
 recommendation instead.
 
-**A run may log the user out.** An item that requires a logout triggers an immediate
-`shutdown.exe /l`. Again, outside bootstrap and `--auto` this is only a recommendation.
+**A run may log the user out.** An item that requires a logout warns each active user and
+signs them out 5 minutes later. Disconnected sessions are left signed in, and the log says
+so, or says why a sign-out failed. Again, outside bootstrap and `--auto` this is only a recommendation.
 
 **The session is tagged.** The session's run type is recorded as `bootstrap` in the
 session logs and reports, so you can tell provisioning runs apart from routine ones when
