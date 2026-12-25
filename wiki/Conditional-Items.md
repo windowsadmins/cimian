@@ -135,8 +135,8 @@ form when an entry contains a comma.
 A list in parentheses, a missing closing bracket, a missing comma and a trailing comma are
 parse errors, so the whole condition is false.
 
-`IN` tests a fact that holds one value. It does not work on a list fact such as `catalogs` or
-`gpu_vendors`, and `ANY` does not accept it. Use `ANY` with `==`, joined by `OR`, for those.
+On a list fact such as `catalogs` or `gpu_vendors`, `IN` matches when any of the fact's
+values is in the list. `ANY` does not accept `IN`.
 
 ## Worked examples
 

@@ -184,8 +184,7 @@ parentheses for grouping. `LIKE` is an anchored, case-insensitive `*` and `?` wi
 `IN` takes a list such as `domain IN ["A", "B"]` or `{"A", "B"}`, a single `=` means `==`, and
 `conditional_items` nest. Several NSPredicate habits break here:
 
-- `IN` does not work on a list fact such as `catalogs`, and `ANY` accepts only `==`, `!=` and
-  `CONTAINS`.
+- `ANY` accepts only `==`, `!=` and `CONTAINS`.
 - A value containing a space, a backslash, an asterisk or other punctuation must be quoted.
   Hyphens and dots are fine after the first character.
 - Modifiers such as `[c]` and operators such as `MATCHES` or `BETWEEN` are not supported.

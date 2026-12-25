@@ -34,7 +34,7 @@ is then empty or zero.
 | `joined_type` | string | `hybrid` | One of `workgroup`, `domain`, `entra`, `hybrid`, or `unknown` when collection fails. Derived from `Win32_ComputerSystem.PartOfDomain` combined with the cloud domain-join registry state. The cloud check only runs on a device that is already domain-joined, so a device that is Entra-joined only reports `workgroup`, and `entra` is not reached in practice. |
 | `battery_state` | string | `connected` | One of `connected`, `disconnected`, `unknown`, from `Win32_Battery`. |
 | `date` | string | `2026-01-15` | Today's date in `yyyy-MM-dd`, in the device's **local** time. |
-| `catalogs` | list of strings | `[Production]` | The catalog names from the client's configuration and the whole manifest tree. Use with `ANY`, or with `==`, which is a membership test against a list. `IN` does not work on a list fact. |
+| `catalogs` | list of strings | `[Production]` | The catalog names from the client's configuration and the whole manifest tree. Use with `ANY`, or with `==`, which is a membership test against a list. `IN` matches when any of the names is in the list. |
 
 ## GPU
 
