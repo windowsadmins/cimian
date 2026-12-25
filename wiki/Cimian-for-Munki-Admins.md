@@ -285,10 +285,10 @@ after an unhandled exception, and a non-zero exit is logged as a warning and cha
 Preflight is stopped after 10 minutes and postflight after 15, so a hanging script delays a
 run rather than blocking it forever. See [Preflight And Postflight Scripts](Preflight-And-Postflight-Scripts).
 
-**`manifestutil` edits only the package sections.** It adds to and removes from the four
-package lists, and keeps every other key when it saves. `conditional_items`,
-`featured_items`, `default_installs`, `managed_profiles` and `managed_apps` are edited by
-hand.
+**`manifestutil` takes options, not subcommands, and has no interactive shell.** It covers
+Munki's display, find, copy, rename, delete, catalog, included manifest and
+move-to-uninstall commands. `conditional_items` are still edited by hand. See
+[manifestutil](manifestutil).
 
 **The proxy works differently.** Munki follows the Mac's system proxy unless
 `IgnoreSystemProxies` is set. Cimian reads the `HTTPS_PROXY` and `NO_PROXY` environment
