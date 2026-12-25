@@ -344,6 +344,17 @@ public class SessionLogger : IDisposable
     /// <summary>
     /// Ends the current session and writes final summary
     /// </summary>
+    /// <summary>
+    /// Writes the outcome to session.json without ending the session, so reports generated
+    /// before EndSession already carry it.
+    /// </summary>
+    public void RecordStatus(string status, SessionLogSummary summary)
+    {
+        _sessionData.Status = status;
+        _sessionData.Summary = summary;
+        WriteSessionFile();
+    }
+
     public void EndSession(string status, SessionLogSummary summary)
     {
         var endTime = DateTime.Now;

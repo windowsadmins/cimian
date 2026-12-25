@@ -110,13 +110,12 @@ results, not the previous one.
 
 ### When postflight does not run
 
-- **An unhandled exception never runs postflight.** If the run fails with an unexpected
-  error, the session is ended directly as `failed` and the hook is skipped.
+- **A cancelled run** is ended as `failed` without it.
 - **A preflight abort never runs postflight.** See below.
 - `--no-postflight`, or `NoPostflight: true` in `Config.yaml`, skips it.
 
-If your reporting depends on postflight, be aware that the machines you most want data from —
-the ones whose runs are crashing — are the ones that will not send it.
+A run that fails with an unexpected error still runs postflight, once, as Munki does. The newest
+session in `sessions.json` already reads `failed` when the script starts.
 
 ## Exit codes
 
