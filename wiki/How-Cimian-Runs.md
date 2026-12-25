@@ -8,8 +8,9 @@ change the cadence.
 
 ## Scheduled tasks
 
-Installing Cimian registers one scheduled task. It runs as `SYSTEM` with the
-highest privileges and is hidden from the default Task Scheduler view.
+Installing Cimian registers two scheduled tasks: the hourly run below, and
+`Cimian Watchdog`, which checks the installation every four hours. Both run as
+`SYSTEM` with the highest privileges.
 
 ### Cimian Managed Software Update Hourly
 
@@ -38,8 +39,8 @@ three-hour first run is not joined by two more.
 directory and writes `%ProgramData%\ManagedInstalls\cimian_selfcheck.json`
 describing what it found. It exits `0` when healthy, `2` when a binary is missing,
 and `3` when it could not write the marker or hit an unexpected error. It reports
-only; it installs and repairs no program files. The installer does not schedule
-it.
+only; it installs and repairs no program files. The `Cimian Watchdog` task runs
+it every four hours.
 
 ## The watcher service and trigger files
 

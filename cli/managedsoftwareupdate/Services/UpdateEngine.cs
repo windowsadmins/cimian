@@ -3773,7 +3773,7 @@ public class UpdateEngine : IDisposable
     #region InstallInfo.yaml
 
     /// <summary>
-    /// Writes InstallInfo.yaml to ManagedInstallDir
+    /// Writes InstallInfo.yaml to ManagedInstalls
     /// the single source of truth for the MSC GUI.
     /// enriches each item with full catalog metadata and
     /// computed status for the GUI to deserialize and render.
@@ -3792,7 +3792,7 @@ public class UpdateEngine : IDisposable
 
             // Serialize and write
             var yaml = YamlUtils.SerializeInstallInfo(info);
-            var path = Path.Combine(Path.GetDirectoryName(_config.CachePath) ?? CimianPaths.ManagedInstallsRoot, "InstallInfo.yaml");
+            var path = InstallInfoPath;
             File.WriteAllText(path, yaml);
 
             LogInfo($"Wrote {path}");
@@ -3802,6 +3802,12 @@ public class UpdateEngine : IDisposable
             ConsoleLogger.Warn($"Failed to write InstallInfo.yaml: {ex.Message}");
         }
     }
+
+    /// <summary>
+    /// Where InstallInfo.yaml is written. It does not follow CachePath: Managed Software
+    /// Center runs as the signed-in user, who cannot read the Config.yaml that may set it.
+    /// </summary>
+    internal string InstallInfoPath => CimianPaths.InstallInfoYaml;
 
     /// <summary>The InstallInfo.yaml content for this run.</summary>
     internal InstallInfoFile BuildInstallInfo(
