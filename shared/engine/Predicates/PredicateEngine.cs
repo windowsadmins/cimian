@@ -327,6 +327,12 @@ public class PredicateEngine : IPredicateEngine
 
     private bool IsValueInCollection(object? value, object? collection)
     {
+        // A fact that is itself a list (catalogs, for one) matches when any of its values is in the list.
+        if (value is not string && value is System.Collections.IEnumerable factValues)
+        {
+            return factValues.Cast<object?>().Any(factValue => IsValueInCollection(factValue?.ToString(), collection));
+        }
+
         var valueStr = value?.ToString() ?? "";
         
         if (collection is IEnumerable<string> items)

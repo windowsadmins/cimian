@@ -2397,7 +2397,8 @@ public class UpdateEngine : IDisposable
 
                 // Recursively process the dependency
                 var newScheduled = new List<string>(scheduledItems) { dep };
-                if (!await ProcessInstallWithDependenciesAsync(dep, installedItems, newScheduled, downloadedPaths, outcomes, cancellationToken))
+                // The catalog is keyed by name, so a requires entry that carries a version is looked up by its name.
+                if (!await ProcessInstallWithDependenciesAsync(depItem.Name, installedItems, newScheduled, downloadedPaths, outcomes, cancellationToken))
                 {
                     ConsoleLogger.Error($"Failed to install required dependency: {dep}");
                     outcomes.Add(CatalogService.RequirementFailureOutcome(item, dep, DateTime.UtcNow));
@@ -2620,9 +2621,14 @@ public class UpdateEngine : IDisposable
         string itemName,
         List<string> installedItems,
         List<ItemOutcome> outcomes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        HashSet<string>? removing = null)
     {
         LogDetail($"ProcessUninstallWithDependencies: {itemName}");
+
+        // Items that require each other would otherwise send this round and round.
+        removing ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        removing.Add(itemName);
 
         // Find items that require this item
         var dependentItems = CatalogService.FindItemsRequiring(itemName, _catalogMap);
@@ -2631,10 +2637,10 @@ public class UpdateEngine : IDisposable
         foreach (var depItem in dependentItems)
         {
             // Check if dependent item is actually installed
-            if (CatalogService.IsItemInstalled(depItem.Name, installedItems))
+            if (CatalogService.ShouldRemoveDependentFirst(depItem.Name, installedItems, removing))
             {
                 LogInfo($"Removing dependent item first: {depItem.Name} (requires {itemName})");
-                if (!await ProcessUninstallWithDependenciesAsync(depItem.Name, installedItems, outcomes, cancellationToken))
+                if (!await ProcessUninstallWithDependenciesAsync(depItem.Name, installedItems, outcomes, cancellationToken, removing))
                 {
                     ConsoleLogger.Error($"Failed to remove dependent item: {depItem.Name}");
                     return false;
