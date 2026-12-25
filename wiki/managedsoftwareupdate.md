@@ -72,7 +72,7 @@ every install and uninstall in a session succeeded.
 | `--checkonly` | `-c` | — | off | Check only; do not download or install. |
 | `--installonly` | `-i` | — | off | Record the run as `installonly`. The run itself does what a manual run does. |
 | `--bootstrap` | `-b` | — | off | Run this session in bootstrap mode without writing the flag file. |
-| `--set-bootstrap-mode` | — | — | off | Write the bootstrap flag file, then exit. A running `CimianWatcher` consumes it at once; see [Bootstrapping With Cimian](Bootstrapping-With-Cimian). |
+| `--set-bootstrap-mode` | — | — | off | Write the bootstrap flag file, then exit. A running `CimianWatcher` starts a bootstrap run at once; see [Bootstrapping With Cimian](Bootstrapping-With-Cimian). |
 | `--clear-bootstrap-mode` | — | — | off | Delete the bootstrap flag file, then exit. |
 | `--set-provisioning-mode` | — | — | off | Ignore `install_window` until this device converges on its final manifest (expires after 7 days), then exit. |
 | `--clear-provisioning-mode` | — | — | off | Return to normal `install_window` handling, then exit. |

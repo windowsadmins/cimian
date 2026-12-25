@@ -24,6 +24,13 @@ public static class TriggerRequests
     /// <summary>A request is a few lines; anything larger is refused unread.</summary>
     public const int MaxRequestBytes = 64 * 1024;
 
+    /// <summary>How the flag written by --set-bootstrap-mode begins.</summary>
+    public const string BootstrapModeMarker = "Bootstrap mode enabled at:";
+
+    /// <summary>True for a flag that turns bootstrap mode on, not only asks for a run.</summary>
+    public static bool IsBootstrapModeFlag(string content) =>
+        content.TrimStart('\uFEFF', ' ', '\t', '\r', '\n').StartsWith(BootstrapModeMarker, StringComparison.Ordinal);
+
     private const string GuiPrefix = ".cimian.bootstrap";
     private const string HeadlessPrefix = ".cimian.headless";
 

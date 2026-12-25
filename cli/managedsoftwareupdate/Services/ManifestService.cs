@@ -72,6 +72,12 @@ public class ManifestService : IDisposable
     }
 
     /// <summary>
+    /// True when a manifest could not be fetched for a reason other than 404, so the items
+    /// returned may not be everything this computer is meant to have.
+    /// </summary>
+    public bool FetchFailed { get; private set; }
+
+    /// <summary>
     /// Retrieves all manifest items from server
     /// Uses two-pass approach: first collect catalogs, then process conditional items
     /// </summary>
@@ -429,6 +435,7 @@ public class ManifestService : IDisposable
 
             // Non-404 (auth, 5xx, etc.): surface rather than treating it as missing.
             ConsoleLogger.Warn($"Failed to download manifest {manifestName}: {response.StatusCode}");
+            FetchFailed = true;
             manifestResults[manifestName] = ManifestFetchResult.Error;
             return ManifestFetchResult.Error;
         }
@@ -436,6 +443,7 @@ public class ManifestService : IDisposable
         {
             // Network/transport failure: surface, do not mask by falling back.
             ConsoleLogger.Warn($"Error processing manifest {manifestName}: {ex.Message}");
+            FetchFailed = true;
             manifestResults[manifestName] = ManifestFetchResult.Error;
             return ManifestFetchResult.Error;
         }
