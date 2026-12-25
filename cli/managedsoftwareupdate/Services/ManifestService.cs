@@ -592,6 +592,9 @@ public class ManifestService : IDisposable
             };
         }
 
+        // The serial the manifest fallback uses, as Munki's serial_number.
+        _systemFacts.SerialNumber = GetSerialNumber() ?? string.Empty;
+
         // Load admin-provided custom conditions (Munki parity)
         LoadCustomConditions();
     }

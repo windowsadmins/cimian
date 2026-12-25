@@ -195,9 +195,9 @@ parentheses for grouping. `LIKE` is an anchored, case-insensitive `*` and `?` wi
 - An unknown fact name resolves to null, which compares equal to `""`. There is no
   undefined-fact error.
 
-Fact names are Cimian's own — `hostname`, `arch`, `os_version`, `os_vers_major`, `domain`,
-`machine_type`, `machine_model`, `joined_type`, `catalogs`, and a set of hardware facts.
-There is no `serial_number` fact and no `free_disk_space` fact. Admin-supplied conditions
+Fact names are Cimian's own — `hostname`, `serial_number`, `arch`, `os_version`,
+`os_vers_major`, `domain`, `machine_type`, `machine_model`, `joined_type`, `date`,
+`catalogs`, and a set of hardware facts. There is no `free_disk_space` fact. Admin-supplied conditions
 work the way Munki's do: executables in `C:\ProgramData\ManagedInstalls\conditions\` whose
 stdout lines are parsed as `key=value`, except that they are PowerShell, batch or EXE, each
 gets 30 seconds, and a non-zero exit discards all of that script's output.
