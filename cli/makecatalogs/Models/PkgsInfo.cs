@@ -129,6 +129,10 @@ public class PkgsInfo
     [YamlMember(Alias = "icon_name")]
     public string? IconName { get; set; }
 
+    /// <summary>Written by makecatalogs from the icons directory; not set by hand.</summary>
+    [YamlMember(Alias = "icon_hash")]
+    public string? IconHash { get; set; }
+
     [YamlMember(Alias = "requires")]
     public List<string>? Requires { get; set; }
 

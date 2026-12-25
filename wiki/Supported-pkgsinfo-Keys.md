@@ -41,6 +41,7 @@ navigation.
 | `category` | string | unset | Grouping label in the GUI. Also used as a subdirectory name in the client's download cache. |
 | `developer` | string | unset | Publisher label in the GUI. |
 | `icon_name` | string | unset | Icon filename inside `<repo>/icons/`. When unset the client looks for `<name>.png`. See [Product Icons And Screenshots](Product-Icons-And-Screenshots). |
+| `icon_hash` | string | unset | Written into the catalog by `makecatalogs` from the icon file; do not set it. A client whose local icon matches does not ask the server about it. |
 
 ## Targeting and eligibility
 

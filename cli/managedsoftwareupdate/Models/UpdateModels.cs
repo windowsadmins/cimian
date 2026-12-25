@@ -492,6 +492,10 @@ public class CatalogItem
     [YamlMember(Alias = "icon_name")]
     public string? IconName { get; set; }
 
+    /// <summary>SHA-256 of the repo's icon, recorded by makecatalogs.</summary>
+    [YamlMember(Alias = "icon_hash")]
+    public string? IconHash { get; set; }
+
     [YamlMember(Alias = "installer")]
     public InstallerInfo Installer { get; set; } = new();
 

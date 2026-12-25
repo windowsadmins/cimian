@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text;
 using Cimian.CLI.Makecatalogs.Models;
+using Cimian.Core;
 using Cimian.Core.Services;
 using YamlDotNet.RepresentationModel;
 using YamlDotNet.Serialization;
@@ -399,6 +400,35 @@ public class CatalogBuilder
     }
 
     /// <summary>
+    /// Records each item's icon_hash, as Munki's makecatalogs does, so a client that holds
+    /// the same icon does not ask the server about it. No icon in the repo, no key.
+    /// </summary>
+    public void StampIconHashes(string repoPath, List<PkgsInfo> items)
+    {
+        var hashes = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pkg in items)
+        {
+            var file = IconFile.Resolve(pkg.Name, pkg.IconName);
+            string? hash = null;
+            if (file != null && !hashes.TryGetValue(file, out hash))
+            {
+                var path = Path.Combine(repoPath, "icons", file);
+                try
+                {
+                    hash = File.Exists(path) ? IconFile.Hash(path) : null;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _warn($"Could not hash icons/{file}: {ex.Message}");
+                }
+                hashes[file] = hash;
+            }
+
+            pkg.IconHash = hash;
+        }
+    }
+
+    /// <summary>
     /// Drops every item with no name, which no manifest can refer to, and warns about it,
     /// as Munki's makecatalogs does. An item with no version is kept with a warning, and so is one with a supersedes key.
     /// </summary>
@@ -629,6 +659,9 @@ public class CatalogBuilder
             // catalogs (the same instance appears in "All" and in each named catalog,
             // so this has to happen once, up front).
             StampLoopFingerprints(items);
+
+            // After the fingerprints, so a new icon does not clear loop suppression.
+            StampIconHashes(repoPath, items);
 
             // Build catalogs
             var catalogs = BuildCatalogs(items, silent);
