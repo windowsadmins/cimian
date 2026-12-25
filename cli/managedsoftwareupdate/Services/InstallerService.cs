@@ -179,6 +179,13 @@ public class InstallerService
     }
 
     /// <summary>
+    /// Whether PkgRequireSignature stops a package that carries no signature at all. A package
+    /// with no build-info.yaml, or one without a signature block, is unsigned.
+    /// </summary>
+    internal static bool IsMissingRequiredSignature(bool signatureRequired, bool hasSignature) =>
+        signatureRequired && !hasSignature;
+
+    /// <summary>
     /// Executes sbin-installer for a package file.
     /// Matches Go: runSbinInstaller()
     /// </summary>
@@ -421,6 +428,14 @@ public class InstallerService
                 ConsoleLogger.Detail("Package is unsigned");
                 _sessionLogger?.Log("INFO", $"Package {item.Name} is unsigned");
             }
+        }
+
+        if (IsMissingRequiredSignature(_config?.PkgRequireSignature == true, buildInfo?.Signature != null))
+        {
+            var error = "Package signature required but the package is unsigned";
+            ConsoleLogger.Error(error);
+            _sessionLogger?.LogInstall(item.Name, item.Version, "install", "failed", error);
+            return (false, error);
         }
 
         // Execute sbin-installer
