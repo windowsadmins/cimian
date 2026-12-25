@@ -75,6 +75,15 @@ public static class StatusReasonCode
     /// <summary>One or more dependencies not installed</summary>
     public const string DependencyMissing = "dependency_missing";
 
+    /// <summary>Removed because it requires an item being removed</summary>
+    public const string RemovedDependent = "removed_dependent";
+
+    /// <summary>Removed because it is an update for an item being removed</summary>
+    public const string RemovedUpdate = "removed_update";
+
+    /// <summary>Not removed: it is held by an install, or something that needs it cannot be removed</summary>
+    public const string RemovalBlocked = "removal_blocked";
+
     /// <summary>User chose to defer installation</summary>
     public const string UserDeferred = "user_deferred";
 

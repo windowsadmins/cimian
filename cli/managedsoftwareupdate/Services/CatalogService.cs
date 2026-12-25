@@ -883,46 +883,6 @@ public class CatalogService : IDisposable
     }
 
     /// <summary>
-    /// Finds all items in the catalog that require the given item.
-    /// This is used during removal to determine what dependent items also need to be removed.
-    /// Migrated from Go: catalog.FindItemsRequiring() - catalog.go lines 292-320
-    /// </summary>
-    /// <param name="itemName">The item name to find dependents for</param>
-    /// <param name="catalog">The loaded catalog dictionary</param>
-    /// <returns>List of catalog items that require the given item</returns>
-    public static List<CatalogItem> FindItemsRequiring(string itemName, Dictionary<string, CatalogItem> catalog)
-    {
-        var dependentItems = new List<CatalogItem>();
-
-        foreach (var kvp in catalog)
-        {
-            var catalogItem = kvp.Value;
-            if (catalogItem.Requires != null && catalogItem.Requires.Count > 0)
-            {
-                foreach (var reqItem in catalogItem.Requires)
-                {
-                    var (reqName, _) = SplitNameAndVersion(reqItem);
-
-                    if (string.Equals(reqName, itemName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        dependentItems.Add(catalogItem);
-                        break; // No need to check more requires for this item
-                    }
-                }
-            }
-        }
-
-        return dependentItems;
-    }
-
-    /// <summary>
-    /// Whether a dependent is removed before the item it requires: it has to be installed, and
-    /// not already on its way out, which is what stops items that require each other from looping.
-    /// </summary>
-    public static bool ShouldRemoveDependentFirst(string dependentName, List<string> installedItems, ISet<string> removing) =>
-        !removing.Contains(dependentName) && IsItemInstalled(dependentName, installedItems);
-
-    /// <summary>
     /// Splits an item name that may contain a version suffix.
     /// Handles formats like "itemname-1.0.0" or "itemname--1.0.0"
     /// Migrated from Go: catalog.SplitNameAndVersion() - catalog.go lines 393-424

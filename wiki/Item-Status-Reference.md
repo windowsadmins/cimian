@@ -126,7 +126,7 @@ same reason it never converges. Do not alert on it. See
 ## Warning
 
 The item was acted on, or deliberately held back, and needs a human to look at it — but
-nothing failed outright. There are four ways to reach it.
+nothing failed outright. There are five ways to reach it.
 
 ### A package that reported its own warning
 
@@ -191,6 +191,13 @@ An item pulled in by another item's `requires` and then suppressed appears in
 `items.json` in its own right, as `Warning` with `loop_suppressed`, even though it is
 not a manifest entry on that machine.
 
+### A removal that was refused
+
+An item that was to be removed but is held, because a managed install needs it or something
+installed that requires it cannot be removed, is reported as `Warning` with `removal_blocked`.
+The reason names what holds it. See
+[What goes with an item](Uninstalling-Software#what-goes-with-an-item).
+
 ### A managed update whose check failed
 
 An item listed under `managed_updates` that is installed, but whose status check failed
@@ -220,7 +227,9 @@ A failed item is counted in the session's `failures`, and the session ends as
 The item was uninstalled successfully this run, or the manifest asks for its removal
 and it is not present.
 
-No reason code is recorded for a removal.
+No reason code is recorded for a removal the run was asked for. An item removed because another
+one was carries `removed_dependent` (it requires that item) or `removed_update` (it is an
+`update_for` it), and `status_reason` names the item.
 
 An item in `managed_uninstalls` that Cimian did not queue for removal — because it is not
 removable, for example — also reports `Removed`, so the status alone does not prove it is gone.

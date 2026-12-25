@@ -20,7 +20,8 @@ Five paths put an item on the removal list:
   `unattended_uninstall: true` and the device's usage data shows nobody has run it inside the
   threshold.
 
-All five then go through the same removal machinery.
+All five then go through the same removal machinery, and each can take other items with it: see
+[What goes with an item](#what-goes-with-an-item).
 
 A `managed_uninstalls` item is only queued while it is still present. If the pkgsinfo has an
 `uninstallcheck_script`, that decides (exit 0 means removal is needed); otherwise the install
@@ -137,11 +138,55 @@ advance; declare an `uninstaller:` block when you know the switches.
 MSI removal treats exit code **1605** (unknown product) and **1614** (product already uninstalled)
 as success — the product is already gone, which is the desired end state.
 
+## What goes with an item
+
+Removing an item also removes what is installed and depends on it, as Munki does. No manifest has
+to name these items.
+
+- **Items that require it.** Every catalog item whose `requires` names the item and that is
+  installed is removed first, and so on down the chain. A `requires` entry with a version counts
+  only when it names the version being removed, either the catalog's or the installed one.
+- **Updates for it.** Every installed catalog item whose `update_for` names the item is removed
+  with it, before it.
+
+Installed is decided by the dependent's own status check: its `uninstallcheck_script`, or the
+usual install detection. An item with nothing to check counts only when Cimian recorded installing
+it, and an `OnDemand` item never counts.
+
+The item is **not removed** when:
+
+- it is listed in `managed_installs`, or a managed install requires it;
+- something installed that requires it is listed in `managed_installs`, is not removable, or
+  cannot be checked;
+- a manifest could not be fetched this run, and something installed that was not itself asked to
+  be removed by `managed_uninstalls` requires or updates it. The next run tries again. A user's
+  Self Service removal waits altogether on such a run, and the request is kept;
+- something that has to go first fails to uninstall, or is deferred by an install window, a
+  blocking application or an active user. It waits until that one is gone.
+
+An update that is not removable, or is itself listed to be installed, stays installed and does not
+hold the item back.
+
+Which installs hold an item depends on where the removal came from. Against `managed_uninstalls`
+only `managed_installs` does, so a dependent that is only in `managed_updates` or chosen in Self
+Service is removed. A user's removal request is refused while any install needs the item, and
+automatic and unused-software removal never take what a listed item requires. Neither of those
+two ever takes what an administrator's `managed_installs`, `managed_profiles` or `managed_apps`
+entry requires, even where this computer does not meet that item's OS, agent version or
+`installable_condition`.
+
+When the removal is refused while planning, nothing is removed on its behalf. A removal that
+fails or is deferred later can still leave items that were due to go first already gone. While an item is
+being removed, or is in `managed_uninstalls`, a Self Service or `managed_updates` item that
+requires it is not installed and reports `Pending` with the reason.
+
+Each item removed this way has its own result in `items.json`, with `status_reason_code`
+`removed_dependent` or `removed_update`. A refused removal reports `Warning` with
+`removal_blocked` and the reason.
+
 ## What runs around the removal
 
-1. Dependents first: any catalog item whose `requires` names this item **and that is also queued
-   for removal in this run** is removed before it, recursively, and if it fails to remove, the
-   parent removal is abandoned. Dependents that are not queued stay installed.
+1. Whatever has to go first, as above.
 2. `blocking_applications` are rechecked immediately before the removal. A running blocker skips
    it for this run. See [Blocking Applications](Blocking-Applications).
 3. `preuninstall_script`, if present. A non-zero exit aborts the removal.
@@ -268,7 +313,10 @@ uninstaller:
   - norestart
 ```
 
-**8. Did it come back?** An item that removes cleanly and reappears next run is being re-queued by
+**8. Is something that depends on it in the way?** Look for `Will not remove <name>:` in the run
+log. It names the item that holds it. See [What goes with an item](#what-goes-with-an-item).
+
+**9. Did it come back?** An item that removes cleanly and reappears next run is being re-queued by
 an install action, by `default_installs`, or by another item's `requires`. See
 [Dependencies And Update Chains](Dependencies-And-Update-Chains).
 

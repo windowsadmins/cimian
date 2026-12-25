@@ -184,7 +184,7 @@ In order:
 16. Download optional items marked `precache`.
 17. Download and install, splitting any Cimian self-update out to be staged
     rather than installed inline.
-18. Uninstall, and remove satisfied removal requests from the self-service
+18. Uninstall, with what requires or updates each item going first, and remove satisfied removal requests from the self-service
     manifest.
 19. Write the reports and `InstallInfo.yaml`, run the postflight script, then end
     the session.

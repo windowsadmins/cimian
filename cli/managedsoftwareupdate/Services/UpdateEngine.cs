@@ -456,6 +456,8 @@ public class UpdateEngine : IDisposable
 
             // Go parity: pkg/status.DeduplicateManifestItems - deduplicate before processing
             var rawCount = manifestItems.Count;
+            // Kept from before the lists are merged, where another action can hide it.
+            _mandatedNames = MandatedNames(manifestItems);
             manifestItems = _manifestService.DeduplicateItems(manifestItems);
             if (manifestItems.Count < rawCount)
             {
@@ -587,6 +589,13 @@ public class UpdateEngine : IDisposable
             // dep gets surfaced even when its parent is already at the catalog version
             // (e.g. ManageUsersPrefs current, ManageUsers stale).
             ResolveDependencies(manifestItems, catalogMap, toUpdate, itemFilterService);
+
+            // What goes with each removal, before anything is printed or deferred.
+            PlanRemovals(manifestItems, catalogMap, toInstall, toUpdate, toUninstall);
+            foreach (var ci in toUninstall)
+                ReportItemStatus(ci.Name, "pending");
+            foreach (var (name, why) in _removalRefusals)
+                ReportItemStatus(name, "failed", why);
 
             // Print hierarchy and tables in checkonly mode (matches Go behavior - always shows this)
             if (_checkOnly)
@@ -836,6 +845,7 @@ public class UpdateEngine : IDisposable
 
             // After every deferral rule: what needs a deferred item waits with it.
             DeferDependentsOfDeferred(toInstall, toUpdate);
+            DeferRemovalsWaitingOnDeferred(toUninstall);
 
             // Precache: download optional items marked with precache=true
             // This runs before installations so precached items are ready if the user requests them
@@ -2661,50 +2671,12 @@ public class UpdateEngine : IDisposable
         return true;
     }
 
-    /// <summary>
-    /// Process uninstallation of an item with dependency checking.
-    /// This handles: finding dependent items and removing them first.
-    /// Migrated from Go: ProcessUninstallWithDependencies() - process.go lines 642-690
-    /// </summary>
-    private async Task<bool> ProcessUninstallWithDependenciesAsync(
-        string itemName,
-        List<string> installedItems,
+    /// <summary>Removes one item. A failed or skipped removal returns false.</summary>
+    private async Task<bool> UninstallItemAsync(
+        CatalogItem item,
         List<ItemOutcome> outcomes,
-        CancellationToken cancellationToken,
-        HashSet<string>? removing = null)
+        CancellationToken cancellationToken)
     {
-        LogDetail($"ProcessUninstallWithDependencies: {itemName}");
-
-        // Items that require each other would otherwise send this round and round.
-        removing ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        removing.Add(itemName);
-
-        // Find items that require this item
-        var dependentItems = CatalogService.FindItemsRequiring(itemName, _catalogMap);
-
-        // Remove dependent items first
-        foreach (var depItem in dependentItems)
-        {
-            // Check if dependent item is actually installed
-            if (CatalogService.ShouldRemoveDependentFirst(depItem.Name, installedItems, removing))
-            {
-                LogInfo($"Removing dependent item first: {depItem.Name} (requires {itemName})");
-                if (!await ProcessUninstallWithDependenciesAsync(depItem.Name, installedItems, outcomes, cancellationToken, removing))
-                {
-                    ConsoleLogger.Error($"Failed to remove dependent item: {depItem.Name}");
-                    return false;
-                }
-            }
-        }
-
-        // Get the main item and uninstall it
-        var key = itemName.ToLowerInvariant();
-        if (!_catalogMap.TryGetValue(key, out var item))
-        {
-            ConsoleLogger.Error($"Item not found in catalog: {itemName}");
-            return false;
-        }
-
         // Check for blocking apps
         if (_installerService.CheckBlockingApps(item, out var runningApps))
         {
@@ -2738,7 +2710,6 @@ public class UpdateEngine : IDisposable
                 _sessionLogger?.Log("INFO", $"Logout required: {item.Name} (restart_action: {removalAction})");
             }
 
-            installedItems.RemoveAll(i => string.Equals(i, item.Name, StringComparison.OrdinalIgnoreCase));
             return true;
         }
         else
@@ -2754,18 +2725,12 @@ public class UpdateEngine : IDisposable
         List<CatalogItem> items,
         CancellationToken cancellationToken)
     {
-        LogInfo($"Removing {items.Count} items with dependency processing...");
+        LogInfo($"Removing {items.Count} items...");
 
         var outcomes = new List<ItemOutcome>();
-        var successCount = 0;
-        var failCount = 0;
+        var notRemoved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // Track installed items - start with what we're about to remove
-        // (In a real scenario, we'd have a better way to track currently installed items)
-        var installedItems = items.Select(i => i.Name).ToList();
-
-        // Process each uninstall with dependency checking
-        // This is Go parity: ProcessUninstallWithDependencies from process.go
+        // The plan put each item after what requires it and what updates it.
         foreach (var item in items)
         {
             if (cancellationToken.IsCancellationRequested) break;
@@ -2777,31 +2742,24 @@ public class UpdateEngine : IDisposable
                 break;
             }
 
-            // Skip if already removed (may have been removed as a dependent)
-            if (!installedItems.Contains(item.Name, StringComparer.OrdinalIgnoreCase))
+            var blocker = _removalPlan.GetValueOrDefault(item.Name)?.WaitsFor.FirstOrDefault(notRemoved.Contains);
+            if (blocker != null)
             {
-                LogDetail($"Skipping {item.Name}: already removed as dependent");
-                successCount++;
+                var message = $"Not removed: {blocker}, which requires or updates it, was not removed";
+                ConsoleLogger.Error($"{item.Name}: {message}");
+                outcomes.Add(new ItemOutcome(item.Name, item.Version, "remove", false, message, DateTime.UtcNow));
+                ReportItemStatus(item.Name, "failed", message);
+                notRemoved.Add(item.Name);
                 continue;
             }
 
-            var success = await ProcessUninstallWithDependenciesAsync(
-                item.Name,
-                installedItems,
-                outcomes,
-                cancellationToken);
-
-            if (success)
+            if (!await UninstallItemAsync(item, outcomes, cancellationToken))
             {
-                successCount++;
-            }
-            else
-            {
-                failCount++;
+                notRemoved.Add(item.Name);
             }
         }
 
-        LogInfo($"Uninstall summary: {successCount} succeeded, {failCount} failed");
+        LogInfo($"Uninstall summary: {items.Count - notRemoved.Count} succeeded, {notRemoved.Count} failed");
         return outcomes;
     }
 
@@ -3579,6 +3537,202 @@ public class UpdateEngine : IDisposable
         }
     }
 
+    private List<string> _mandatedNames = new();
+
+    /// <summary>Items an administrator requires to be present, as MergeSelfServeInto reads them.</summary>
+    private static List<string> MandatedNames(IEnumerable<ManifestItem> items) => items
+        .Where(m => m.Action?.ToLowerInvariant() is "install" or "profile" or "app"
+            && !m.PromotedFromOptional && m.SourceManifest != "dependency")
+        .Select(m => m.Name)
+        .ToList();
+
+    // This run's removals and what was refused, by name.
+    private readonly Dictionary<string, PlannedRemoval> _removalPlan = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _removalRefusals = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Adds to the removals what has to go with them (see <see cref="RemovalPlanner"/>), in
+    /// removal order, drops the ones that are refused, and leaves out installs and updates of
+    /// anything that is being removed or requires something that is.
+    /// </summary>
+    internal void PlanRemovals(
+        List<ManifestItem> manifestItems,
+        Dictionary<string, CatalogItem> catalogMap,
+        List<CatalogItem> toInstall,
+        List<CatalogItem> toUpdate,
+        List<CatalogItem> toUninstall)
+    {
+        var entries = manifestItems
+            .GroupBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        // Without every manifest, what holds an item is not known, so a user's removal waits
+        // for a run that has them all. The request stays in SelfServeManifest.yaml.
+        if (_manifestService.FetchFailed)
+        {
+            for (var i = toUninstall.Count - 1; i >= 0; i--)
+            {
+                var item = toUninstall[i];
+                if (entries.GetValueOrDefault(item.Name)?.IsSelfServeRemoval != true) continue;
+
+                const string reason = "A manifest could not be fetched; the removal is tried again on the next run";
+                LogInfo($"Deferred removal of {item.Name} v{item.Version}: {reason}");
+                _sessionLogger?.LogStatusCheck(
+                    item.Name, item.Version, "deferred",
+                    reason,
+                    Cimian.Core.Models.StatusReasonCode.RemovalBlocked,
+                    Cimian.Core.Models.DetectionMethod.None, null, true);
+                _deferredByName[item.Name] = ("uninstall", reason, Cimian.Core.Models.StatusReasonCode.RemovalBlocked);
+                toUninstall.RemoveAt(i);
+            }
+        }
+
+        // Only administrator removals are left in this list on such a run.
+        var requested = toUninstall.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // What installs hold on to: each listed item this computer can have, with what it
+        // requires and its updates (Munki's processed_installs).
+        HashSet<string> Held(Func<ManifestItem, bool> counts)
+        {
+            var seeds = manifestItems
+                .Where(m => m.SourceManifest != "dependency" && counts(m))
+                .Where(m => !_absentManagedUpdates.ContainsKey(m.Name))
+                .Where(m => catalogMap.TryGetValue(m.Name.ToLowerInvariant(), out var cat)
+                    && IsEligibleForOsVersion(cat, out _, out _)
+                    && IsEligibleForAgentVersion(cat, out _, out _)
+                    && MeetsInstallableCondition(cat, out _, out _))
+                .Select(m => m.Name)
+                .ToList();
+            return seeds.Concat(CatalogService.BuildDependencyClosure(seeds, catalogMap))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+
+        bool Installs(ManifestItem m) => m.Action?.ToLowerInvariant() is "install" or "update";
+
+        // Munki processes managed_uninstalls before managed_updates and Self Service, so only
+        // managed_installs holds an item against them. A Self Service removal comes last.
+        var managed = Held(m => m.Action?.ToLowerInvariant() == "install" && !m.PromotedFromOptional);
+        // A user's removal, and an automatic one, never takes what an administrator requires,
+        // whether or not this computer meets that item's conditions today.
+        var mandatedSeeds = _mandatedNames.Concat(MandatedNames(manifestItems)).ToList();
+        var mandated = mandatedSeeds.Concat(CatalogService.BuildDependencyClosure(mandatedSeeds, catalogMap)).ToList();
+        var anyInstall = Held(Installs);
+        anyInstall.UnionWith(mandated);
+        // Automatic removals are of items no manifest names, so what any listed item needs stays.
+        var automatic = Held(m => Installs(m) && !requested.Contains(m.Name));
+        automatic.UnionWith(mandated);
+
+        var planner = new RemovalPlanner(catalogMap,
+            item => _statusService.FindInstalled(item, _config.CachePath), requested, _manifestService.FetchFailed);
+        foreach (var item in toUninstall)
+        {
+            var entry = entries.GetValueOrDefault(item.Name);
+            var held = entry?.Action?.ToLowerInvariant() != "uninstall" ? automatic
+                : entry.IsSelfServeRemoval ? anyInstall
+                : managed;
+            planner.Add(item, held);
+        }
+
+        _removalPlan.Clear();
+        _removalRefusals.Clear();
+        foreach (var (name, why) in planner.Refusals)
+        {
+            ConsoleLogger.Warn($"Will not remove {name}: {why}");
+            _sessionLogger?.LogStatusCheck(
+                name, catalogMap.GetValueOrDefault(name.ToLowerInvariant())?.Version ?? "", "warning",
+                $"Not removed: {why}", Cimian.Core.Models.StatusReasonCode.RemovalBlocked,
+                Cimian.Core.Models.DetectionMethod.None, null, false);
+            if (requested.Contains(name)) _removalRefusals[name] = $"Not removed: {why}";
+        }
+
+        foreach (var removal in planner.Removals)
+        {
+            var name = removal.Item.Name;
+            _removalPlan[name] = removal;
+            if (removal.Reason == null) continue;
+
+            LogInfo($"Also removing {name}: {removal.Reason}");
+            _sessionLogger?.LogStatusCheck(
+                name, removal.Item.Version, "pending", removal.Reason, removal.ReasonCode!,
+                Cimian.Core.Models.DetectionMethod.None, null, true);
+            if (entries.TryGetValue(name, out var entry))
+                entry.Action = "uninstall";
+            else
+                manifestItems.Add(new ManifestItem { Name = name, Action = "uninstall", SourceManifest = "dependency" });
+        }
+
+        toUninstall.Clear();
+        toUninstall.AddRange(planner.Removals.Select(r => r.Item));
+
+        // As Munki's processInstall refuses what has been processed for removal.
+        var gone = manifestItems
+            .Where(m => m.Action?.ToLowerInvariant() == "uninstall" && !m.IsSelfServeRemoval)
+            .Select(m => m.Name)
+            .Concat(_removalPlan.Keys)
+            .Where(name => !managed.Contains(name))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        string? GoneRequirement(CatalogItem item, HashSet<string> seen)
+        {
+            foreach (var entry in item.Requires)
+            {
+                var (name, _) = CatalogService.SplitNameAndVersion(entry);
+                if (gone.Contains(entry)) return entry;
+                if (gone.Contains(name)) return name;
+                if (seen.Add(name) && catalogMap.TryGetValue(name.ToLowerInvariant(), out var next)
+                    && GoneRequirement(next, seen) is { } found)
+                    return found;
+            }
+            return null;
+        }
+
+        foreach (var list in new[] { toInstall, toUpdate })
+        {
+            for (var i = list.Count - 1; i >= 0; i--)
+            {
+                var item = list[i];
+                if (managed.Contains(item.Name)) continue;
+
+                var requirement = gone.Contains(item.Name) ? item.Name : GoneRequirement(item, new(StringComparer.OrdinalIgnoreCase));
+                if (requirement == null) continue;
+
+                var reason = requirement == item.Name
+                    ? "Not installed: it is being removed"
+                    : $"Not installed: it requires {requirement}, which is being removed";
+                LogInfo($"{item.Name}: {reason}");
+                // A removal of the same name keeps its own record.
+                if (!_removalPlan.ContainsKey(item.Name))
+                    RecordDeferral(item, list, toInstall, toUpdate, reason, Cimian.Core.Models.StatusReasonCode.DependencyMissing);
+                list.RemoveAt(i);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Holds back a removal while something that has to be removed before it is deferred.
+    /// </summary>
+    internal void DeferRemovalsWaitingOnDeferred(List<CatalogItem> toUninstall)
+    {
+        // The list is in removal order, so one pass reaches everything further down.
+        for (var i = 0; i < toUninstall.Count; i++)
+        {
+            var item = toUninstall[i];
+            var blocker = _removalPlan.GetValueOrDefault(item.Name)?.WaitsFor.FirstOrDefault(name =>
+                _deferredByName.TryGetValue(name, out var deferral) && deferral.Kind == "uninstall");
+            if (blocker == null) continue;
+
+            var reason = $"Waiting on {blocker}: {_deferredByName[blocker].Reason}";
+            LogInfo($"Deferred removal of {item.Name} v{item.Version} ({reason})");
+            _sessionLogger?.LogStatusCheck(
+                item.Name, item.Version, "deferred",
+                reason,
+                Cimian.Core.Models.StatusReasonCode.DependencyMissing,
+                Cimian.Core.Models.DetectionMethod.None, null, true);
+            _deferredByName[item.Name] = ("uninstall", reason, Cimian.Core.Models.StatusReasonCode.DependencyMissing);
+            toUninstall.RemoveAt(i--);
+        }
+    }
+
     private bool IsDeferred(string name) =>
         _deferredByName.TryGetValue(name, out var deferral) && deferral.Kind != "uninstall";
 
@@ -3817,6 +3971,25 @@ public class UpdateEngine : IDisposable
                 });
                 continue;
             }
+            if (!hadOutcome && action == "uninstall" && _removalRefusals.TryGetValue(mi.Name, out var refusal))
+            {
+                items.Add(new SessionPackageInfo
+                {
+                    Name = mi.Name,
+                    Version = version,
+                    Status = "Warning",
+                    ItemType = itemType,
+                    DisplayName = displayName,
+                    InstalledVersion = ResolveInstalledVersion(mi.Name, null, version),
+                    WarningMessage = refusal,
+                    WarningMessages = [refusal],
+                    StatusReason = refusal,
+                    StatusReasonCode = Cimian.Core.Models.StatusReasonCode.RemovalBlocked,
+                    DetectionMethod = Cimian.Core.Models.DetectionMethod.None
+                });
+                continue;
+            }
+
             // An item to be removed that this run neither removed nor queued is not
             // necessarily gone: it may be uninstallable: false or otherwise refused.
             if (!hadOutcome
@@ -3893,7 +4066,9 @@ public class UpdateEngine : IDisposable
                 WarningMessage = hasWarning ? JoinWarnings(outcome!.WarningMessage!, outcome.WarningDetail) : null,
                 WarningMessages = hasWarning ? WarningList(outcome!.WarningMessage!, outcome.WarningDetail) : null,
                 ActionPerformed = hadOutcome ? outcome!.Action : null,
-                OutcomeTimestamp = hadOutcome ? outcome!.Timestamp : null
+                OutcomeTimestamp = hadOutcome ? outcome!.Timestamp : null,
+                StatusReason = action == "uninstall" ? _removalPlan.GetValueOrDefault(mi.Name)?.Reason : null,
+                StatusReasonCode = action == "uninstall" ? _removalPlan.GetValueOrDefault(mi.Name)?.ReasonCode : null
             });
         }
 
@@ -4127,7 +4302,8 @@ public class UpdateEngine : IDisposable
                         var removalScheduled = toUninstallNames.Contains(key);
                         var stillInstalled = cat != null
                             && !_statusService.CheckStatus(cat, "install", _config.CachePath).NeedsAction;
-                        var removalPending = stillInstalled && (removalScheduled || mi.PromotedFromOptional);
+                        var removalPending = stillInstalled && !_removalRefusals.ContainsKey(mi.Name)
+                            && (removalScheduled || mi.PromotedFromOptional);
 
                         if (removalPending)
                         {

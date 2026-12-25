@@ -5,26 +5,10 @@ using Cimian.CLI.managedsoftwareupdate.Services;
 namespace Cimian.Tests.Managedsoftwareupdate;
 
 /// <summary>
-/// Removal of items that require each other ends, and a local-only manifest keeps its
-/// conditional items.
+/// A local-only manifest keeps its conditional items.
 /// </summary>
 public class DependencyAndConditionFixTests
 {
-    [Fact]
-    public void DependentAlreadyBeingRemoved_IsNotRemovedAgain()
-    {
-        var installed = new List<string> { "AppA", "AppB" };
-        var removing = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "AppA" };
-
-        Assert.False(CatalogService.ShouldRemoveDependentFirst("appa", installed, removing));
-        Assert.True(CatalogService.ShouldRemoveDependentFirst("AppB", installed, removing));
-    }
-
-    [Fact]
-    public void DependentThatIsNotInstalled_IsNotRemoved() =>
-        Assert.False(CatalogService.ShouldRemoveDependentFirst(
-            "AppC", new List<string> { "AppA" }, new HashSet<string>(StringComparer.OrdinalIgnoreCase)));
-
     [Fact]
     public void LocalOnlyManifest_KeepsItsConditionalItems()
     {
