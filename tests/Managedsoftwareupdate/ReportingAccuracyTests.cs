@@ -87,6 +87,30 @@ public class ReportingAccuracyTests : IDisposable
         return _engine.BuildSessionItems(manifest, toInstall, toUpdate, toUninstall, catalog, NoOutcomes, NoSuppressions);
     }
 
+    // ── managed_uninstalls the run did not remove ───────────────────────────
+
+    [Fact]
+    public void Uninstall_StillInstalledAndNotRemovable_IsNotReportedRemoved()
+    {
+        var item = PresentItem(Unique("keep"));
+        item.Uninstallable = false;
+
+        var reported = Assert.Single(Report(new List<ManifestItem> { Entry(item.Name, "uninstall") }, Catalog(item)));
+
+        Assert.Equal("Installed", reported.Status);
+        Assert.Contains("Still installed", reported.StatusReason);
+    }
+
+    [Fact]
+    public void Uninstall_NotInstalled_IsReportedRemoved()
+    {
+        var item = AbsentItem(Unique("gone"));
+
+        var reported = Assert.Single(Report(new List<ManifestItem> { Entry(item.Name, "uninstall") }, Catalog(item)));
+
+        Assert.Equal("Removed", reported.Status);
+    }
+
     [Fact]
     public void OptionalInstall_NotInstalled_IsNotReportedInstalled()
     {
