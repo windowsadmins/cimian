@@ -113,7 +113,7 @@ public static class PkgsInfoChecks
 
             if (model == typeof(Installer) && key == "arguments")
             {
-                // On the model, and written by the import tools, but clients read only args.
+                // Declared on the model, but clients read only args.
                 warn($"has '{path}arguments', which clients ignore; use args");
             }
             else if (properties.TryGetValue(key, out var property))

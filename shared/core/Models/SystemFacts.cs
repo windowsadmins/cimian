@@ -95,6 +95,12 @@ public class SystemFacts
     public string ModelVersion { get; set; } = string.Empty;
 
     /// <summary>
+    /// BIOS serial number, or the motherboard's when the BIOS has none.
+    /// Maps to 'serial_number' fact key
+    /// </summary>
+    public string SerialNumber { get; set; } = string.Empty;
+
+    /// <summary>
     /// Domain join type: workgroup, domain, entra, hybrid
     /// Maps to 'joined_type' fact key
     /// </summary>
@@ -304,6 +310,8 @@ public class SystemFacts
             "machine_type" => MachineType,
             "machine_model" => MachineModel,
             "model_version" => ModelVersion,
+            // A conditions script that already supplies serial_number keeps winning.
+            "serial_number" => CustomFacts.GetValueOrDefault(factName) ?? SerialNumber,
             "joined_type" => JoinedType,
             "battery_state" => BatteryState,
             "date" => Date,
