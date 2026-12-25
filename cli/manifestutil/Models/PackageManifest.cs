@@ -40,6 +40,18 @@ public class PackageManifest
     public List<string>? OptionalInstalls { get; set; }
 
     /// <summary>
+    /// Items selected in self-service once, on the first run that sees them
+    /// </summary>
+    [YamlMember(Alias = "default_installs")]
+    public List<string>? DefaultInstalls { get; set; }
+
+    /// <summary>
+    /// Items Managed Software Center features
+    /// </summary>
+    [YamlMember(Alias = "featured_items")]
+    public List<string>? FeaturedItems { get; set; }
+
+    /// <summary>
     /// Other manifests to include (inheritance)
     /// </summary>
     [YamlMember(Alias = "included_manifests")]
@@ -53,8 +65,7 @@ public class PackageManifest
 
     /// <summary>
     /// The manifest as it was read, so saving keeps every key this model does not
-    /// declare (conditional_items, default_installs, featured_items, managed_profiles,
-    /// managed_apps, ...) and the order of the keys in the file. Null for a new manifest.
+    /// declare (conditional_items, managed_profiles, managed_apps, ...) and the order of the keys in the file. Null for a new manifest.
     /// </summary>
     [YamlIgnore]
     public YamlMappingNode? Source { get; set; }

@@ -210,6 +210,12 @@ public class ManifestService
             case ManifestSection.OptionalInstalls:
                 manifest.OptionalInstalls ??= new List<string>();
                 return manifest.OptionalInstalls;
+            case ManifestSection.DefaultInstalls:
+                manifest.DefaultInstalls ??= new List<string>();
+                return manifest.DefaultInstalls;
+            case ManifestSection.FeaturedItems:
+                manifest.FeaturedItems ??= new List<string>();
+                return manifest.FeaturedItems;
             default:
                 throw new ArgumentException($"Invalid section: {section}", nameof(section));
         }
@@ -223,6 +229,8 @@ public class ManifestService
             ManifestSection.ManagedUninstalls => manifest.ManagedUninstalls,
             ManifestSection.ManagedUpdates => manifest.ManagedUpdates,
             ManifestSection.OptionalInstalls => manifest.OptionalInstalls,
+            ManifestSection.DefaultInstalls => manifest.DefaultInstalls,
+            ManifestSection.FeaturedItems => manifest.FeaturedItems,
             _ => throw new ArgumentException($"Invalid section: {section}", nameof(section))
         };
     }
@@ -236,7 +244,9 @@ public enum ManifestSection
     ManagedInstalls,
     ManagedUninstalls,
     ManagedUpdates,
-    OptionalInstalls
+    OptionalInstalls,
+    DefaultInstalls,
+    FeaturedItems
 }
 
 /// <summary>
@@ -252,7 +262,9 @@ public static class ManifestSectionExtensions
             "managed_uninstalls" => ManifestSection.ManagedUninstalls,
             "managed_updates" => ManifestSection.ManagedUpdates,
             "optional_installs" => ManifestSection.OptionalInstalls,
-            _ => throw new ArgumentException($"Invalid section: {section}. Valid sections: managed_installs, managed_uninstalls, managed_updates, optional_installs")
+            "default_installs" => ManifestSection.DefaultInstalls,
+            "featured_items" => ManifestSection.FeaturedItems,
+            _ => throw new ArgumentException($"Invalid section: {section}. Valid sections: managed_installs, managed_uninstalls, managed_updates, optional_installs, default_installs, featured_items")
         };
     }
 
@@ -264,6 +276,8 @@ public static class ManifestSectionExtensions
             ManifestSection.ManagedUninstalls => "managed_uninstalls",
             ManifestSection.ManagedUpdates => "managed_updates",
             ManifestSection.OptionalInstalls => "optional_installs",
+            ManifestSection.DefaultInstalls => "default_installs",
+            ManifestSection.FeaturedItems => "featured_items",
             _ => throw new ArgumentException($"Invalid section: {section}")
         };
     }
