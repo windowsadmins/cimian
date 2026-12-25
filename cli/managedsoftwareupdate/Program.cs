@@ -30,6 +30,13 @@ public class Program
             return 0;
         }
 
+        // A run as SYSTEM starts this inside a user's session to ask how long it has gone
+        // without input. It answers with its exit code and does nothing else.
+        if (args.Length == 1 && args[0] == SessionIdle.Argument)
+        {
+            return SessionIdle.ReportOwn();
+        }
+
         // Enable ANSI console colors
         EnableAnsiConsole();
 

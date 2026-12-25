@@ -748,9 +748,10 @@ public class UpdateEngine : IDisposable
             // disruptive here). Everything else is deferred to a later run
             // (idle machine, interactive run, or scheduled maintenance window).
             var deferredForUser = new List<CatalogItem>();
-            if (_auto && StatusService.IsUserActive())
+            var inUse = _auto ? SessionSignOut.WhyInUse(new WtsUserSessions()) : null;
+            if (inUse != null)
             {
-                LogInfo($"User is active (idle: {StatusService.GetIdleSeconds()}s) - restricting to unattended items that won't disrupt the session");
+                LogInfo($"User is active: {inUse} - restricting to unattended items that won't disrupt the session");
                 _sessionLogger?.Log("INFO", "User is active - restricting auto run to unattended, non-disruptive items");
 
                 foreach (var list in new[] { toInstall, toUpdate })
@@ -4401,15 +4402,22 @@ public class UpdateEngine : IDisposable
             }
             foreach (var session in result.LeftSignedIn)
             {
-                ConsoleLogger.Warn($"{session.User} has a disconnected session, left signed in (session {session.Id})");
+                var note = $"Sign-out not forced, left signed in: {SessionSignOut.Describe(session)}";
+                ConsoleLogger.Warn(note);
+                _sessionLogger?.Log("WARN", note);
+            }
+            if (result.LeftSignedIn.Any(s => s.MayBeInUse))
+            {
+                // Managed Software Center offers the sign-out to whoever is there.
+                _statusReporter?.LogoutRequired();
             }
             foreach (var error in result.Errors)
             {
                 ConsoleLogger.Error(error);
             }
-            if (result.SignedOut.Count == 0 && result.Errors.Count == 0)
+            if (result.SignedOut.Count == 0 && result.LeftSignedIn.Count == 0 && result.Errors.Count == 0)
             {
-                ConsoleLogger.Info("No active user session to sign out");
+                ConsoleLogger.Info("No user session to sign out");
             }
         }
         else

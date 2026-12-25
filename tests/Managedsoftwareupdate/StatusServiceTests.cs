@@ -281,22 +281,6 @@ public class StatusServiceTests
     }
 
     [Fact]
-    public void GetIdleSeconds_ReturnsNonNegative()
-    {
-        var idleSeconds = StatusService.GetIdleSeconds();
-
-        Assert.True(idleSeconds >= 0);
-    }
-
-    [Fact]
-    public void IsUserActive_ReturnsBoolean()
-    {
-        var result = StatusService.IsUserActive();
-
-        Assert.IsType<bool>(result);
-    }
-
-    [Fact]
     public void IsBootstrapMode_ReturnsBoolean()
     {
         var result = StatusService.IsBootstrapMode();
