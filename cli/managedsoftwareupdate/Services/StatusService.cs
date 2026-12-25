@@ -2038,32 +2038,6 @@ if ($results.Count -gt 0) {{
         }
     }
 
-    /// <summary>
-    /// Gets user idle time in seconds
-    /// </summary>
-    public static int GetIdleSeconds()
-    {
-        var lastInput = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
-        
-        if (!GetLastInputInfo(ref lastInput))
-        {
-            return 0;
-        }
-
-        var tickCount = Environment.TickCount;
-        var idleTime = (tickCount - (int)lastInput.dwTime) / 1000;
-        
-        return Math.Max(0, idleTime);
-    }
-
-    /// <summary>
-    /// Checks if user is currently active (idle less than 5 minutes)
-    /// </summary>
-    public static bool IsUserActive()
-    {
-        return GetIdleSeconds() < 300;
-    }
-
     #region Pending State Detection
 
     /// <summary>
@@ -2269,15 +2243,7 @@ if ($results.Count -gt 0) {{
 
     #endregion
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct LASTINPUTINFO
-    {
-        public uint cbSize;
-        public uint dwTime;
-    }
 
-    [DllImport("user32.dll")]
-    private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
 }
 
 /// <summary>

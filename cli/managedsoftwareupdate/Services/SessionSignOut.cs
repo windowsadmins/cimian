@@ -3,8 +3,36 @@ using System.Runtime.InteropServices;
 
 namespace Cimian.CLI.managedsoftwareupdate.Services;
 
-/// <summary>A Windows session somebody is signed in to.</summary>
-internal sealed record UserSession(int Id, string User, bool Active);
+/// <summary>Whether somebody is at a session.</summary>
+internal enum SessionActivity { Active, Idle, Locked, Disconnected, Unknown }
+
+/// <summary>Whether a screen, local or remote desktop, is attached to a session.</summary>
+internal enum SessionConnection { Connected, Disconnected, Unknown }
+
+/// <summary>
+/// A Windows session somebody is signed in to. <paramref name="Locked"/> and
+/// <paramref name="Idle"/> are null when Windows would not say.
+/// </summary>
+internal sealed record UserSession(int Id, string User, SessionConnection Connection, bool? Locked, TimeSpan? Idle)
+{
+    /// <summary>Input more recent than this means somebody is working.</summary>
+    public static readonly TimeSpan ActiveWithin = TimeSpan.FromMinutes(5);
+
+    public SessionActivity Activity => this switch
+    {
+        { Connection: SessionConnection.Disconnected } => SessionActivity.Disconnected,
+        { Connection: SessionConnection.Unknown } => SessionActivity.Unknown,
+        { Locked: true } => SessionActivity.Locked,
+        { Idle: null } => SessionActivity.Unknown,
+        _ => Idle < ActiveWithin ? SessionActivity.Active : SessionActivity.Idle,
+    };
+
+    /// <summary>Somebody is working here, or might be.</summary>
+    public bool MayBeInUse => Activity is SessionActivity.Active or SessionActivity.Unknown;
+
+    /// <summary>Somebody is signed in and connected, and is known not to be working.</summary>
+    public bool CanSignOut => Activity is SessionActivity.Idle or SessionActivity.Locked;
+}
 
 /// <summary>The session calls a sign-out needs; replaced in tests.</summary>
 internal interface IUserSessions
@@ -30,11 +58,39 @@ internal static class SessionSignOut
 
     private const string Title = "Managed Software Center";
     private const string Message =
-        "Software updates need you to sign out. Save your work now: you will be signed out in 5 minutes.";
+        "Software updates need you to sign out. Save your work and sign out. " +
+        "If this computer stays unused, you will be signed out in 5 minutes.";
 
     /// <summary>
-    /// Warns every active user, waits, then signs them out. Disconnected sessions are left
-    /// alone, because nobody is there to save the work in them.
+    /// Why an unattended run must not disrupt the signed-in users, or null when none of them
+    /// is working. Not being able to tell counts as working.
+    /// </summary>
+    public static string? WhyInUse(IUserSessions sessions)
+    {
+        try
+        {
+            var busy = sessions.List().Where(s => s.MayBeInUse).Select(Describe).ToList();
+            return busy.Count == 0 ? null : string.Join("; ", busy);
+        }
+        catch (Exception ex)
+        {
+            return $"could not list user sessions: {ex.Message}";
+        }
+    }
+
+    public static string Describe(UserSession session) => session.Activity switch
+    {
+        SessionActivity.Active => $"{session.User} is working (session {session.Id})",
+        SessionActivity.Unknown => $"cannot tell whether {session.User} is working (session {session.Id})",
+        SessionActivity.Disconnected => $"{session.User} has a disconnected session (session {session.Id})",
+        SessionActivity.Locked => $"{session.User} has a locked session (session {session.Id})",
+        _ => $"{session.User} is away (session {session.Id})",
+    };
+
+    /// <summary>
+    /// Warns every user whose session is locked or unused, waits, then signs out those still
+    /// not working. A session in use, or one that cannot be judged, is never signed out, and
+    /// disconnected sessions are left alone because nobody is there to save the work in them.
     /// </summary>
     public static SignOutResult Run(IUserSessions sessions, Action<TimeSpan> wait)
     {
@@ -51,8 +107,8 @@ internal static class SessionSignOut
             return new SignOutResult(signedOut, [], errors);
         }
 
-        var targets = found.Where(s => s.Active).ToList();
-        var left = found.Where(s => !s.Active).ToList();
+        var targets = found.Where(s => s.CanSignOut).ToList();
+        var left = found.Where(s => !s.CanSignOut).ToList();
         if (targets.Count == 0)
             return new SignOutResult(signedOut, left, errors);
 
@@ -72,9 +128,12 @@ internal static class SessionSignOut
 
         try
         {
-            // Someone may have signed out, or in, while we waited.
-            var now = sessions.List();
-            targets = targets.Where(t => now.Any(s => s.Id == t.Id && s.User == t.User)).ToList();
+            // Someone may have signed out, or in, or come back while we waited.
+            var now = sessions.List()
+                .Where(s => targets.Any(t => t.Id == s.Id && t.User == s.User))
+                .ToList();
+            targets = now.Where(s => s.CanSignOut).ToList();
+            left.AddRange(now.Where(s => !s.CanSignOut));
         }
         catch (Exception ex)
         {
@@ -104,7 +163,12 @@ internal sealed class WtsUserSessions : IUserSessions
 {
     private static readonly IntPtr CurrentServer = IntPtr.Zero;
     private const int StateActive = 0;
+    private const int StateShadow = 3;
+    private const int StateDisconnected = 4;
     private const int InfoUserName = 5;
+    private const int InfoSessionEx = 25;
+    private const int SessionLocked = 0;
+    private const int SessionUnlocked = 1;
     private const int IconWarning = 0x30;
 
     public IReadOnlyList<UserSession> List()
@@ -120,11 +184,53 @@ internal sealed class WtsUserSessions : IUserSessions
             {
                 var info = Marshal.PtrToStructure<SessionInfo>(buffer + i * size);
                 var user = UserName(info.SessionId);
-                // The services session and the sign-in screen have no user.
-                if (user.Length > 0)
-                    sessions.Add(new UserSession(info.SessionId, user, info.State == StateActive));
+                // The services session and the sign-in screen have no user. A live session
+                // whose user cannot be read is kept, as one nothing is known about.
+                if (user is null && info.State == StateActive)
+                    sessions.Add(new UserSession(info.SessionId, "an unknown user", SessionConnection.Unknown, null, null));
+                else if (!string.IsNullOrEmpty(user))
+                    sessions.Add(Read(info.SessionId, user, info.State));
             }
             return sessions;
+        }
+        finally
+        {
+            WTSFreeMemory(buffer);
+        }
+    }
+
+    private static UserSession Read(int sessionId, string user, int state)
+    {
+        var connection = state switch
+        {
+            StateActive or StateShadow => SessionConnection.Connected,
+            StateDisconnected => SessionConnection.Disconnected,
+            _ => SessionConnection.Unknown,
+        };
+        if (connection != SessionConnection.Connected)
+            return new UserSession(sessionId, user, connection, null, null);
+
+        var locked = IsLocked(sessionId);
+        var idle = locked == true ? null : SessionIdle.Read(sessionId);
+        return new UserSession(sessionId, user, connection, locked, idle);
+    }
+
+    internal static bool? IsLocked(int sessionId)
+    {
+        if (!WTSQuerySessionInformation(CurrentServer, sessionId, InfoSessionEx, out var buffer, out var bytes))
+            return null;
+
+        try
+        {
+            // WTSINFOEX: Level, then SessionId, SessionState and SessionFlags from offset 8.
+            if (bytes < 20 || Marshal.ReadInt32(buffer) != 1)
+                return null;
+            return Marshal.ReadInt32(buffer, 16) switch
+            {
+                SessionLocked => true,
+                SessionUnlocked => false,
+                _ => null,
+            };
         }
         finally
         {
@@ -145,10 +251,10 @@ internal sealed class WtsUserSessions : IUserSessions
             throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
-    private static string UserName(int sessionId)
+    private static string? UserName(int sessionId)
     {
         if (!WTSQuerySessionInformation(CurrentServer, sessionId, InfoUserName, out var buffer, out _))
-            return string.Empty;
+            return null;
 
         try
         {
