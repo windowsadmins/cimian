@@ -36,7 +36,7 @@ the task and the PATH entry.
 
 ## What the uninstaller removes
 
-- The scheduled task `Cimian Managed Software Update Hourly`.
+- The scheduled tasks `Cimian Managed Software Update Hourly` and `Cimian Watchdog`.
 - The `CimianWatcher` service: stopped, then removed via `cimiwatcher.exe remove`,
   falling back to `sc.exe delete` if the binary is already gone.
 - Any running Cimian processes, including `Managed Software Center.exe` in a user
@@ -52,18 +52,6 @@ Each of those steps is written to continue on failure so a partial problem canno
 removal. Read the verbose log if you need to know which step warned.
 
 ## What the uninstaller leaves behind
-
-**The scheduled task `Cimian Watchdog`.** The uninstall action removes only the hourly
-task. If the watchdog task was registered, it survives the uninstall and will keep firing
-against a missing binary. Remove it explicitly:
-
-```
-Unregister-ScheduledTask -TaskName 'Cimian Watchdog' -Confirm:$false
-```
-
-The shipped `uninstall-tasks.ps1` removes both tasks by name, but it is inside
-`C:\Program Files\Cimian`, which the uninstall deletes — so run it *before* uninstalling
-if you want to use it, or remove the task by hand afterwards as above.
 
 **All client state under `C:\ProgramData\ManagedInstalls`.** Nothing in this tree is
 touched. That includes:

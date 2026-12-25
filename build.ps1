@@ -1237,7 +1237,7 @@ function Build-PkgPackage {
     # --skip-import suppresses the post-build cimiimport prompt; without it,
     # cimipkg shells out to cimiimport with inherited stdio and hangs in CI.
     try {
-        $cimipkgArgs = @("--verbose", "--skip-import", $pkgTempDir)
+        $cimipkgArgs = @("--verbose", "--skip-import", "--pkg", $pkgTempDir)
 
         Write-BuildLog "Running cimipkg.exe to create .pkg package..." "INFO"
         $process = Start-Process -FilePath $cimipkgPath -ArgumentList $cimipkgArgs -Wait -NoNewWindow -PassThru

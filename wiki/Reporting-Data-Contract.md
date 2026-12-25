@@ -408,16 +408,10 @@ Top-level keys: `managed_installs`, `managed_updates`, `removals`, `optional_ins
 Items carry `name`, `display_name`, `version_to_install`, `installed_version`,
 `description` and the rest of the catalog metadata the GUI renders.
 
-One caveat for consumers: the file is written beside the download cache's parent
-directory rather than strictly to `ManagedInstalls`. On a machine with a default
-`CachePath` those are the same place. On a machine with a relocated cache, look
-alongside the cache directory.
-
 ## cimian_selfcheck.json
 
 Written by `managedsoftwareupdate --self-check`, which confirms the client's own
-binaries are present. The installer does not schedule that check, so the file is only as
-recent as the last time something ran it.
+binaries are present. The `Cimian Watchdog` scheduled task runs it every four hours.
 
 Unlike everything else here it is compact single-line JSON with camelCase keys:
 `timestamp` (UTC), `machine`, `installDir`, `requiredBinaries`, `missingBinaries`,

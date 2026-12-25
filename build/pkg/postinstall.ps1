@@ -157,6 +157,32 @@ try {
         }
     }
 
+    # Register the watchdog task (idempotent). Every 4 hours managedsoftwareupdate
+    # --self-check confirms the binaries are still there and writes cimian_selfcheck.json.
+    # Best-effort: it never fails the install.
+    try {
+        $watchdogAction = New-ScheduledTaskAction -Execute $managedSoftwareUpdateExe -Argument "--self-check" -WorkingDirectory $InstallDir
+        $watchdogTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(10) -RepetitionInterval (New-TimeSpan -Hours 4)
+        $watchdogSettings = New-ScheduledTaskSettingsSet `
+            -ExecutionTimeLimit (New-TimeSpan -Minutes 5) `
+            -Hidden `
+            -AllowStartIfOnBatteries `
+            -DontStopIfGoingOnBatteries `
+            -StartWhenAvailable
+        Register-ScheduledTask `
+            -TaskName "Cimian Watchdog" `
+            -Action $watchdogAction `
+            -Trigger $watchdogTrigger `
+            -Settings $watchdogSettings `
+            -Principal $principal `
+            -Description "Verifies Cimian installation health every 4 hours" `
+            -Force `
+            -ErrorAction Stop | Out-Null
+        Write-Host "Watchdog task registered"
+    } catch {
+        Write-Warning "Failed to register the watchdog task: $_"
+    }
+
     # Write version to registry
     try {
         $packageVersion = $env:CIMIAN_VERSION
