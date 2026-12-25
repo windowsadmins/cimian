@@ -179,6 +179,18 @@ public class InstallerService
     }
 
     /// <summary>
+    /// How long sbin-installer may run: the configured number of seconds, or 30 minutes when none is set.
+    /// </summary>
+    internal static TimeSpan SbinInstallerTimeout(int configuredSeconds) =>
+        configuredSeconds > 0 ? TimeSpan.FromSeconds(configuredSeconds) : TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// Whether an sbin-installer exit code counts as success: 0, or a code the item lists in installer.success_codes.
+    /// </summary>
+    internal static bool IsSbinInstallerSuccess(int exitCode, IEnumerable<int>? successCodes) =>
+        exitCode == 0 || (successCodes != null && successCodes.Contains(exitCode));
+
+    /// <summary>
     /// Executes sbin-installer for a package file.
     /// Matches Go: runSbinInstaller()
     /// </summary>
@@ -280,9 +292,7 @@ public class InstallerService
 
         // Use configured timeout or default to 30 minutes
         var effectiveTimeout = item.InstallerTimeout is > 0 ? item.InstallerTimeout.Value : _config.InstallerTimeout;
-        var timeoutMinutes = effectiveTimeout > 0
-            ? effectiveTimeout / 60
-            : 30;
+        var timeout = SbinInstallerTimeout(effectiveTimeout);
 
         ConsoleLogger.Debug($"sbin-installer command: {sbinPath} {args}");
 
@@ -319,7 +329,7 @@ public class InstallerService
             var process = started.Process;
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(TimeSpan.FromMinutes(timeoutMinutes));
+            cts.CancelAfter(timeout);
 
             try
             {
@@ -328,7 +338,7 @@ public class InstallerService
             catch (OperationCanceledException)
             {
                 try { process.Kill(true); } catch { }
-                var errorMsg = $"sbin-installer timed out after {timeoutMinutes} minutes";
+                var errorMsg = $"sbin-installer timed out after {timeout.TotalSeconds:0} seconds";
                 ConsoleLogger.Error(errorMsg);
                 _sessionLogger?.LogInstall(item.Name, item.Version, "install", "failed", errorMsg);
                 return (false, errorMsg);
@@ -336,7 +346,7 @@ public class InstallerService
 
             var outputStr = output.ToString();
 
-            if (process.ExitCode == 0)
+            if (IsSbinInstallerSuccess(process.ExitCode, item.Installer?.SuccessCodes))
             {
                 ConsoleLogger.Success($"sbin-installer completed successfully for {item.Name}");
                 _sessionLogger?.LogInstall(item.Name, item.Version, "install", "completed",
