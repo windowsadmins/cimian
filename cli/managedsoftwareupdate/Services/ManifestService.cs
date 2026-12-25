@@ -171,7 +171,13 @@ public class ManifestService : IDisposable
         var yaml = File.ReadAllText(manifestPath);
         var manifest = _deserializer.Deserialize<ManifestFile>(yaml);
 
-        return ConvertToManifestItems(manifest, Path.GetFileNameWithoutExtension(manifestPath));
+        var sourceManifest = Path.GetFileNameWithoutExtension(manifestPath);
+        var items = ConvertToManifestItems(manifest, sourceManifest);
+        if (manifest.ConditionalItems != null && manifest.ConditionalItems.Count > 0)
+        {
+            items.AddRange(ProcessConditionalItems(manifest.ConditionalItems, sourceManifest));
+        }
+        return items;
     }
 
     /// <summary>
