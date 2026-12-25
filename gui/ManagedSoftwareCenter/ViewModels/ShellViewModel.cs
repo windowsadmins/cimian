@@ -26,6 +26,7 @@ public partial class ShellViewModel : ObservableObject
     private readonly IAlertService _alertService;
 
     private bool _restartOrLogoutPending;
+    private readonly InstallResultNotifier _installResults;
 
     [ObservableProperty]
     public partial int AvailableCount { get; set; }
@@ -109,6 +110,7 @@ public partial class ShellViewModel : ObservableObject
         _progressClient = progressClient;
         _triggerService = triggerService;
         _notificationService = notificationService;
+        _installResults = new InstallResultNotifier(notificationService);
         _cacheService = cacheService;
         _preferencesService = preferencesService;
         _alertService = alertService;
@@ -363,6 +365,8 @@ public partial class ShellViewModel : ObservableObject
     {
         // The Go reporter sends separate messages for status, detail, and percent
         // Only update fields that are actually set in this message
+
+        _installResults.Observe(message);
         
         switch (message.Type)
         {
@@ -461,7 +465,9 @@ public partial class ShellViewModel : ObservableObject
 
             // Show completion notification. Not while a restart or sign-out is still
             // needed: "up to date" would be untrue, and would cover that notification.
-            if (!_restartOrLogoutPending)
+            // Nor after an install was announced: it would cover that, and be untrue
+            // after a failure.
+            if (!_restartOrLogoutPending && !_installResults.HasAnnounced)
                 _notificationService.ShowUpdatesAvailable(0); // "All up to date" if count is 0
         }
         catch
@@ -478,7 +484,10 @@ public partial class ShellViewModel : ObservableObject
     private void OnProgressConnectionChanged(object? sender, bool connected)
     {
         if (connected)
+        {
             _restartOrLogoutPending = false;
+            _installResults.Reset();
+        }
 
         if (connected && !IsInstalling)
         {

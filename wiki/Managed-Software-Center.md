@@ -220,8 +220,9 @@ rewrites them.
 
 ## Notifications
 
-MSC raises Windows toast notifications for updates available, software up to date, restart
-required and logout required. Clicking one opens MSC.
+MSC raises Windows toast notifications for updates available, software up to date,
+installation complete or failed, restart required and logout required. Clicking one opens
+MSC.
 
 The restart and logout notifications appear when a run the user started from MSC installs
 or removes something that needs one. That run never restarts the machine by itself. The
