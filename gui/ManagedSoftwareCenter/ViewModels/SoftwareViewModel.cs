@@ -283,12 +283,11 @@ public partial class SoftwareViewModel : ObservableObject
 
         if (running.Count == 0) return true;
 
-        var appList = string.Join(", ", running);
         return await _alertService.ShowWarningAsync(
-            "Blocking Applications Running",
-            $"Please quit the following applications before installing:\n\n{appList}",
-            "Install Anyway",
-            "Cancel");
+            BlockingAppsPrompt.Title,
+            BlockingAppsPrompt.Message(running),
+            BlockingAppsPrompt.ConfirmButton,
+            BlockingAppsPrompt.CancelButton);
     }
 
     private async void OnInstallInfoChanged(object? sender, InstallInfo info)
