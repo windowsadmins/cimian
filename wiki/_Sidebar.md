@@ -27,6 +27,7 @@
 - [makecatalogs](makecatalogs)
 - [manifestutil](manifestutil)
 - [repoclean](repoclean)
+- [iconimporter](iconimporter)
 
 **Managed Software Center**
 - [Managed Software Center](Managed-Software-Center)

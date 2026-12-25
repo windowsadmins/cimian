@@ -111,6 +111,80 @@ public class CatalogBuilderTests : IDisposable
         Assert.Contains(reason, error);
     }
 
+    private const string PrinterTemplate = """
+        variables:
+          driver_name: Generic PCL6
+        version: "1.10"
+        display_name: ${{ printer_name }}
+        catalogs: [Testing]
+        installcheck_script: |
+          if (Get-Printer -Name "${{ printer_name }}" -ErrorAction SilentlyContinue) { exit 1 }
+        postinstall_script: |
+          Add-PrinterPort -Name "IP_${{ printer_ip }}" -PrinterHostAddress "${{ printer_ip }}"
+          Add-Printer -Name "${{ printer_name }}" -DriverName "${{ driver_name }}" -PortName "IP_${{ printer_ip }}"
+        postuninstall_script: |
+          Remove-Printer -Name "${{ printer_name }}"
+        uninstallcheck_script: |
+          if (-not (Get-Printer -Name "${{ printer_name }}")) { exit 1 }
+        """;
+
+    private void CreateTemplate(string name, string content)
+    {
+        Directory.CreateDirectory(Path.Combine(_tempDir, "templates"));
+        File.WriteAllText(Path.Combine(_tempDir, "templates", name + ".yaml"), content);
+    }
+
+    [Fact]
+    public void Run_BuildsOnePackagePerFileFromASharedTemplate()
+    {
+        CreateTemplate("printer", PrinterTemplate);
+        CreatePkgInfo("front.yaml",
+            "template: printer\nname: Printer-Front\nvariables:\n  printer_name: Front Office\n  printer_ip: 10.0.0.10\n");
+        CreatePkgInfo("lab.yaml",
+            "template: printer\nname: Printer-Lab\ndisplay_name: Lab printer\nvariables:\n  printer_name: $env:x; Lab\n  printer_ip: 10.0.0.11\n  driver_name: Other\n");
+
+        Assert.Equal(0, _builder.Run(_tempDir, silent: true));
+
+        var catalog = File.ReadAllText(Path.Combine(_tempDir, "catalogs", "Testing.yaml"));
+        var items = Cimian.Core.Services.YamlUtils.Deserializer.Deserialize<CatalogFile>(catalog).Items;
+        var front = items.Single(i => i.Name == "Printer-Front");
+        var lab = items.Single(i => i.Name == "Printer-Lab");
+        Assert.Equal("1.10", front.Version);
+        Assert.Equal("Front Office", front.DisplayName);
+        Assert.Contains("-Name \"Front Office\" -DriverName \"Generic PCL6\" -PortName \"IP_10.0.0.10\"", front.PostinstallScript);
+        Assert.Contains("Remove-Printer -Name \"Front Office\"", front.PostuninstallScript);
+        Assert.Equal("Lab printer", lab.DisplayName);
+        // Copied as text, never evaluated.
+        Assert.Contains("-Name \"$env:x; Lab\" -DriverName \"Other\"", lab.PostinstallScript);
+        Assert.DoesNotContain("template:", catalog);
+        Assert.DoesNotContain("variables:", catalog);
+        Assert.DoesNotContain("${{", catalog);
+        Assert.Empty(_warnings);
+    }
+
+    [Theory]
+    [InlineData("template: printer\n", "${{ printer_name }} is not defined")]
+    [InlineData("template: missing\n", "templates/missing.yaml was not found")]
+    [InlineData("template: ../printer\n", "must be the name of a file")]
+    [InlineData("template: nested\n", "cannot use another template")]
+    [InlineData("template: open\n", "is not closed")]
+    [InlineData("template: printer\nvariables:\n  printer_name: A\n  printer_ip: B\n  printr_ip: C\n", "printr_ip is not used")]
+    [InlineData("template: printer\nvariables:\n  printer_name: $(Get-Date)\n  printer_ip: B\n", "cannot contain $(")]
+    [InlineData("variables:\n  a: 1\ndescription: ${{ a\n", "is not closed")]
+    public void Run_FailsWhenATemplateOrAReferenceIsWrong(string yaml, string reason)
+    {
+        CreateTemplate("printer", PrinterTemplate);
+        CreateTemplate("nested", "template: printer\n");
+        CreateTemplate("open", "description: \"${{ printer_name\"\n");
+        CreatePkgInfo("bad.yaml", "name: Bad\n" + yaml);
+
+        Assert.Equal(1, _builder.Run(_tempDir, silent: true));
+
+        var error = Assert.Single(_builder.ParseErrors);
+        Assert.Contains("bad.yaml", error);
+        Assert.Contains(reason, error);
+    }
+
     [Fact]
     public void Run_LeavesReferencesAloneInAPkgsinfoWithoutVariables()
     {

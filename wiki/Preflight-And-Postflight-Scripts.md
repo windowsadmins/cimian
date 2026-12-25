@@ -100,14 +100,16 @@ POSTFLIGHT
 session ended
 ```
 
+A `--checkonly` run calls postflight the same way, after writing its reports, as Munki does. A
+reporting script therefore gets what a check found without waiting for an install run. A script
+that should act only after installs can read `run_type` from the newest session, as shown above.
+
 That ordering is deliberate. The reports exist on disk by the time postflight starts, so a
 script whose job is to hand this session's results to a reporting client reads this session's
 results, not the previous one.
 
 ### When postflight does not run
 
-- **`--checkonly` never runs postflight.** A check-only session prints its tables, writes
-  `InstallInfo.yaml`, ends the session and returns. The postflight hook is not on that path.
 - **An unhandled exception never runs postflight.** If the run fails with an unexpected
   error, the session is ended directly as `failed` and the hook is skipped.
 - **A preflight abort never runs postflight.** See below.
@@ -250,7 +252,7 @@ the script.
 - No arguments, so no run type, no item list, no session id on the command line.
 - Fixed timeouts of 10 minutes (preflight) and 15 minutes (postflight); not configurable.
 - Successful output is not persisted to the session log.
-- Postflight is skipped in check-only mode, after a crash, and after a preflight abort.
+- Postflight is skipped after a crash and after a preflight abort.
 - A postflight failure is only a warning, and no setting changes that.
 - Only one script per hook, and the install-directory copy shadows the `sbin` copy.
 - Both run as `SYSTEM` on the scheduled path, with no access to a user's session.

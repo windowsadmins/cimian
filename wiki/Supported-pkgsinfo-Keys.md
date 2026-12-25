@@ -23,6 +23,7 @@ on behaviour.
 | `name` | string | — | **Required.** The package's identity. Manifests reference it, catalogs are keyed on it, the install receipt is named after it. Matched case-insensitively everywhere. Changing it creates a new package rather than renaming the existing one. |
 | `version` | string | — | **Required.** The other half of the identity, and the value every update decision compares against. Normalised before comparison; an unparseable version compares as equal to everything, so it never triggers an update. See [Version Comparisons](Version-Comparisons). |
 | `variables` | mapping | unset | Values to use elsewhere in the same file as `${{ name }}`. `makecatalogs` replaces them and leaves this key out of the catalog. See [Variables](Introduction-To-pkgsinfo-Files#variables). |
+| `template` | string | unset | Name of a file in the repository's `templates` folder that this package starts from. `makecatalogs` applies it and leaves this key out of the catalog. See [Shared templates](Introduction-To-pkgsinfo-Files#shared-templates). |
 | `catalogs` | list of string | `[]` | Which catalogs `makecatalogs` publishes this item into. Used only at catalog-generation time; the client ignores it. An item with no `catalogs` still lands in the always-generated `All` catalog. |
 
 `makecatalogs` leaves a pkgsinfo with no `name` out of every catalog and warns. One with no

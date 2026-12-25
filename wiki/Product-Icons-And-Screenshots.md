@@ -72,9 +72,8 @@ catalogs:
   - Production
 ```
 
-Give `icon_name` a complete filename including the extension. The mirror fetches the string
-verbatim, so `icon_name: ExampleApp` requests a file literally called `ExampleApp` with no
-extension, and unless such a file exists in the repository nothing is downloaded.
+An `icon_name` without an extension means the `.png` of that name, as in Munki:
+`icon_name: ExampleApp` requests `ExampleApp.png`.
 
 ## Formats and sizes
 
@@ -131,6 +130,12 @@ change.
 
 If your repository is a git checkout, watch out for a `.gitignore` rule covering `*.png`;
 that is a common reason a directory full of icons never reaches the server.
+
+[iconimporter](iconimporter) extracts icons from the installers already in the repository:
+
+```
+iconimporter D:\repo
+```
 
 `cimiimport` can extract an icon from the installer at import time. It is off by default and
 marked experimental:

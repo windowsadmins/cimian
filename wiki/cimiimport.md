@@ -179,7 +179,7 @@ cimiimport C:\Downloads\ExampleApp-2026.09.03.msi --emit-installs
 The hyphenation is inconsistent and is not a typo in this page: script options use hyphens
 (`--preinstall-script`), while version options and `--repo_path` use underscores.
 
-`--extract-icon` supports `.exe`, `.msi`, `.msix`, `.appx` and `.nupkg`, and produces a 256×256 PNG at
+`--extract-icon` supports the same installer types as [iconimporter](iconimporter), and produces a PNG of at most 256×256 at
 `<repo>\icons\<name>.png`, recorded as `icon_name`. Other extensions yield nothing, and a
 failure is a warning that does not abort the import. See
 [Product Icons And Screenshots](Product-Icons-And-Screenshots).

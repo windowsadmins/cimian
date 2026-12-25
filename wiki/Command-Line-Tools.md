@@ -38,6 +38,7 @@ checked out or mounted. They never touch the local machine's installed software.
 | [makecatalogs](makecatalogs) | Repository | Scans `pkgsinfo/` and regenerates the catalog files clients download. |
 | [manifestutil](manifestutil) | Repository | Lists and edits manifests, and edits the self-service manifest. |
 | [repoclean](repoclean) | Repository | Removes superseded versions of items from the repository, keeping the newest few. |
+| [iconimporter](iconimporter) | Repository | Extracts icons from the installers in the repository into `icons/`. |
 
 ## Which tool for which job
 
@@ -58,7 +59,7 @@ a script, a set of user settings — use `cimipkg` to build an MSI around it. Se
 ## Getting help from a tool
 
 Every tool except `cimistatus` accepts `--help` and `--version`.
-`managedsoftwareupdate`, `makecatalogs`, `manifestutil` and `repoclean` also accept `-V`.
+`managedsoftwareupdate`, `makecatalogs`, `manifestutil`, `repoclean` and `iconimporter` also accept `-V`.
 `cimistatus` takes no arguments of its own; anything you pass it is ignored and the
 window opens.
 

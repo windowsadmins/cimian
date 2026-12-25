@@ -166,6 +166,37 @@ public sealed class MsiRecord : IDisposable
         return value == MsiNative.MSI_NULL_INTEGER ? 0 : value;
     }
 
+    /// <summary>
+    /// Writes a binary field to a file. False when the field is empty or longer than
+    /// <paramref name="maxBytes"/>; the partial file is then removed.
+    /// </summary>
+    public bool SaveStream(int field, string path, long maxBytes)
+    {
+        var buffer = new byte[81920];
+        long total = 0;
+        using (var output = File.Create(path))
+        {
+            while (true)
+            {
+                var length = (uint)buffer.Length;
+                MsiNative.Check(MsiNative.MsiRecordReadStream(_handle, (uint)field, buffer, ref length));
+                if (length == 0)
+                    break;
+
+                total += length;
+                if (total > maxBytes)
+                    break;
+                output.Write(buffer, 0, (int)length);
+            }
+        }
+
+        if (total > 0 && total <= maxBytes)
+            return true;
+
+        File.Delete(path);
+        return false;
+    }
+
     public void Dispose() => _handle.Dispose();
 }
 
@@ -222,6 +253,9 @@ internal static class MsiNative
 
     [DllImport("msi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     public static extern uint MsiRecordGetStringW(MsiHandle record, uint field, StringBuilder value, ref uint length);
+
+    [DllImport("msi.dll", ExactSpelling = true)]
+    public static extern uint MsiRecordReadStream(MsiHandle record, uint field, [Out] byte[] buffer, ref uint length);
 
     [DllImport("msi.dll", ExactSpelling = true)]
     public static extern int MsiRecordGetInteger(MsiHandle record, uint field);

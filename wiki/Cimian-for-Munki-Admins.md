@@ -18,7 +18,7 @@ looks correct and never works.
 | `managedsoftwareupdate` | [managedsoftwareupdate](managedsoftwareupdate) |
 | `repoclean` | [repoclean](repoclean) |
 | `munki-pkg` | [cimipkg](cimipkg) |
-| `iconimporter` | no equivalent — see [Product Icons And Screenshots](Product-Icons-And-Screenshots) |
+| `iconimporter` | [iconimporter](iconimporter) |
 | Managed Software Center | [Managed Software Center](Managed-Software-Center) |
 | launchd agents and daemons | the `CimianWatcher` service plus an hourly scheduled task — see [How Cimian Runs](How-Cimian-Runs) |
 | `/Library/Managed Installs/` | `C:\ProgramData\ManagedInstalls\` |
@@ -276,15 +276,11 @@ not check `installs` entries, architecture strings, `restart_action` spellings o
 strings. Apart from `supersedes`, a key it does not know is copied into the catalog with no warning, so a misspelled
 key looks like any other and does nothing on the client.
 
-**There is no icon importer.** Icons are copied into `icons/` by hand, or extracted by
-`cimiimport --extract-icon`, which is experimental, off by default, and supports only
-`.exe`, `.msi`, `.msix`, `.appx` and `.nupkg`.
-
 **`makecatalogs --hash_check` is slow.** It compares each payload's SHA-256 with
 `installer.hash`, the same digest the client verifies, and so reads every payload in full. It
 is off by default.
 
-**Postflight is weaker than Munki's.** It does not run at all in a `--checkonly` session or
+**Postflight is weaker than Munki's.** It runs after check-only runs as Munki's does, but not
 after an unhandled exception, and a non-zero exit is logged as a warning and changes nothing.
 Preflight is stopped after 10 minutes and postflight after 15, so a hanging script delays a
 run rather than blocking it forever. See [Preflight And Postflight Scripts](Preflight-And-Postflight-Scripts).
@@ -315,7 +311,11 @@ component, large touches the whole run.
 | Manifest fallback only on a 404: a server error stops the run instead of moving the device to `site_default` | `ManifestService.cs` | With no `ClientIdentifier` set, any error moves on to the next name | Small |
 | Headers over HTTPS only: `AdditionalHttpHeadersHttpsOnly` keeps the repository password out of plain HTTP requests | `HttpsOnlyHeadersHandler.cs` | Sends `AdditionalHttpHeaders` to any URL | Small |
 | Duplicate check: warns about two items in one catalog that a client cannot tell apart | `cli/makecatalogs/Services/CatalogBuilder.cs` | `makecatalogs` does not check | Small |
-| [Variables](Introduction-To-pkgsinfo-Files#variables): a value used several times in a pkgsinfo is written once, and `makecatalogs` fills it in | `shared/core/Services/PkgsInfoVariables.cs` | No such key. AutoPkg recipes can fill in values before the import | Small |
+| [Variables](Introduction-To-pkgsinfo-Files#variables): a value used several times in a pkgsinfo is written once, and `makecatalogs` fills it in. [Shared templates](Introduction-To-pkgsinfo-Files#shared-templates) let many packages, such as one per printer, use one definition | `shared/core/Services/PkgsInfoVariables.cs` | No such key. AutoPkg recipes can fill in values before the import | Small |
+
+**Icons have no hashes.** `makecatalogs` records no `icon_hash`; the client asks the server
+whether each icon has changed instead. [iconimporter](iconimporter) writes one icon per item,
+where Munki's numbers several when a package holds several applications.
 
 ## Porting a repo: the short version
 

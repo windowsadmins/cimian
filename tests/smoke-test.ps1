@@ -198,6 +198,7 @@ $tools = @(
     "makepkginfo",
     "manifestutil",
     "repoclean",
+    "iconimporter",
     "cimitrigger",
     "cimiwatcher",
     "cimistatus"

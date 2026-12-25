@@ -34,7 +34,7 @@ public class PkgInfoAnalyzer : IPkgInfoAnalyzer
             try
             {
                 data = await repository.GetContentAsync(pkgInfoPath);
-                pkgInfo = ParsePkgInfoData(data, pkgInfoName);
+                pkgInfo = ParsePkgInfoData(data, pkgInfoName, name => ReadTemplate(repository, name));
             }
             catch (Exception ex)
             {
@@ -256,6 +256,20 @@ public class PkgInfoAnalyzer : IPkgInfoAnalyzer
         return (itemString, string.Empty);
     }
 
+    // Null when there is none, which makes the pkgsinfo unreadable and so keeps payloads.
+    private static string? ReadTemplate(IFileRepository repository, string name)
+    {
+        try
+        {
+            return repository.GetContentAsync(Path.Combine(PkgsInfoVariables.TemplateFolder, name + ".yaml"))
+                .GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
     // makecatalogs reads YAML pkgsinfo; JSON is accepted as before. Anything else in
     // pkgsinfo/ (a README, an editor backup) is not a pkgsinfo and owns no payload.
     private static bool IsPkgInfoFile(string name) =>
@@ -263,7 +277,7 @@ public class PkgInfoAnalyzer : IPkgInfoAnalyzer
         name.EndsWith(".yml", StringComparison.OrdinalIgnoreCase) ||
         name.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
 
-    private static Dictionary<string, object> ParsePkgInfoData(string data, string pkgInfoName)
+    private static Dictionary<string, object> ParsePkgInfoData(string data, string pkgInfoName, Func<string, string?> templates)
     {
         // Parse the whole document. A line scan that picked out name, version and
         // installer.location used to stand in for this, and it never saw requires,
@@ -271,9 +285,9 @@ public class PkgInfoAnalyzer : IPkgInfoAnalyzer
         if (pkgInfoName.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) ||
             pkgInfoName.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
         {
-            // With variables replaced: an installer.location that uses one would otherwise
-            // match no payload, and the payload would look unused.
-            return YamlValues.ParseYamlMapping(PkgsInfoVariables.CreateParser(data));
+            // With the template applied and variables replaced: an installer.location that
+            // comes from either would otherwise match no payload, and it would look unused.
+            return YamlValues.ParseYamlMapping(PkgsInfoVariables.CreateParser(data, templates));
         }
 
         return JsonConvert.DeserializeObject<Dictionary<string, object>>(data)

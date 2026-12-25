@@ -249,12 +249,56 @@ no update. Every computer gets the same values.
   parse. The package stays out of the catalogs and `makecatalogs` exits non-zero.
 - The text goes into a script exactly as written. A value with a `"` or a `$` in it has the
   same effect as typing it there.
-- A file with no `variables` key is left alone, so a script can still contain `${{ }}` for
-  another purpose.
-- Variables belong to one file; there is no way to share them between pkgsinfo files.
+- In a file that has `variables` or `template`, a `${{` that is not closed with `}}` on the
+  same line is an error too.
+- Values are copied as text and never evaluated by Cimian. A value cannot contain `$(`, which
+  PowerShell would run inside a string.
+- A file with neither a `variables` nor a `template` key is left alone, so a script can still
+  contain `${{ }}` for another purpose.
 - Use the same version of all the repository tools. An older `makecatalogs` publishes
   `${{ name }}` unreplaced, and an older `repoclean` does not recognise a payload whose
   `installer.location` uses a variable.
+
+## Shared templates
+
+When many packages differ only in a few values, such as one per printer, write the package once
+in `templates\<name>.yaml` at the top of the repository, next to `pkgsinfo`. A template is a
+pkgsinfo with references in it. Its own `variables` are defaults:
+
+```yaml
+variables:
+  driver_name: Generic PCL6
+
+version: "1.0"
+display_name: ${{ printer_name }}
+catalogs:
+  - Testing
+installcheck_script: |
+  if (Get-Printer -Name "${{ printer_name }}" -ErrorAction SilentlyContinue) { exit 1 }
+postinstall_script: |
+  Add-PrinterPort -Name "IP_${{ printer_ip }}" -PrinterHostAddress "${{ printer_ip }}"
+  Add-Printer -Name "${{ printer_name }}" -DriverName "${{ driver_name }}" -PortName "IP_${{ printer_ip }}"
+```
+
+Each package is then a short file in `pkgsinfo`:
+
+```yaml
+template: printer
+name: Printer-FrontOffice
+variables:
+  printer_name: Front Office
+  printer_ip: 10.0.0.10
+```
+
+- Any key in the package file replaces the same key of the template, as a whole. Lists and
+  mappings are not merged.
+- Variables in the package file are added to the template's, and win over its defaults.
+- Every variable a package file sets must be used, so a mistyped name is an error.
+- A template is a file name in `templates`, without the extension. It cannot use another
+  template.
+- A missing template is an error, like a file that does not parse.
+- Changing a template changes every package built from it at the next `makecatalogs` run.
+  Raise `version` when devices should install again.
 
 ## Publishing a change
 

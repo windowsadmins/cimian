@@ -122,9 +122,8 @@ pulls, and nothing listens on the network for an instruction. See
 managedsoftwareupdate --checkonly -vv
 ```
 
-It resolves manifests, loads catalogs, checks every item and prints the result. No payload is
-downloaded or installed. Note that the preflight script still runs in this mode and the
-postflight script does not.
+It resolves manifests, loads catalogs, checks every item and prints the result. Nothing is
+downloaded or installed. The postflight script runs at the end, as after any other run.
 
 ### Where are the logs?
 

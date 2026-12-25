@@ -175,7 +175,7 @@ unchanged. `makecatalogs` scans `.yaml` and `.yml`. See
 **preflight and postflight scripts** — optional PowerShell scripts on the endpoint that run
 before and after a session. Preflight may rewrite the repository URL and client identifier,
 which the client re-reads afterwards. Preflight is stopped after 10 minutes and postflight
-after 15, and postflight does not run in a check-only run or after a crash. See
+after 15. Postflight also runs after a check-only run, but not after a crash. See
 [Preflight And Postflight Scripts](Preflight-And-Postflight-Scripts).
 
 **receipt** — the client's own record that it installed an item, kept under

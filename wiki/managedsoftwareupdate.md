@@ -50,7 +50,7 @@ left signed in. A restart takes precedence over a logout.
 
 **checkonly** (`-c`) stops after the decision phase. It prints the pending
 tables, writes `InstallInfo.yaml`, ends the session and returns 0. Nothing is
-downloaded or installed, and the postflight script does **not** run.
+downloaded or installed. The postflight script runs, as after any other run.
 
 **installonly** (`-i`) changes only the run type that is recorded. Status is checked
 and items are installed and removed as in a manual run.
@@ -260,12 +260,10 @@ managedsoftwareupdate --self-check
   `--preflight-only`, `--postflight-only`.
   If you combine two of them, the earlier one in that list wins and the rest are
   ignored.
-- The preflight and postflight scripts have **no timeout**. A script that hangs
-  hangs the run.
+- Preflight is stopped after 10 minutes and postflight after 15.
 - A postflight script that exits non-zero produces a warning only. It never
   changes the session result or the exit code.
-- Neither script runs on an unhandled exception, and postflight does not run in
-  `--checkonly`.
+- Neither script runs on an unhandled exception.
 
 ## See also
 

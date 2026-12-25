@@ -204,7 +204,7 @@ sets of keys live in the same file; they do not collide.
 - [manifestutil](manifestutil) — creates manifests and adds or removes items in them.
 - [repoclean](repoclean) — removes superseded versions from `pkgsinfo\` and `pkgs\`. It is a
   dry run unless you pass `--remove`.
-- Icons are copied into `icons\` by hand, or extracted by `cimiimport --extract-icon`.
+- Icons are copied into `icons\` by hand, or extracted by [iconimporter](iconimporter) or `cimiimport --extract-icon`.
 
 ## See also
 
