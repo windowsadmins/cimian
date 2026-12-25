@@ -176,7 +176,7 @@ no schema validation anywhere in the chain, and `makecatalogs` will not warn you
 `unattendend_install: true` parses, publishes, and does nothing.
 
 **The key is real but ignored.** A few keys are written by the authoring tools while the
-client has no property for them: `identifier`, `installer.arguments` (use `installer.args`)
+client has no property for them: `identifier`
 and `installer.identity_name` are carried into the catalog and ignored there, and the
 top-level `installer_type` scalar (use `installer.type`) is dropped by `makecatalogs`. See
 [Supported pkgsinfo Keys](Supported-pkgsinfo-Keys), which lists every one of them.

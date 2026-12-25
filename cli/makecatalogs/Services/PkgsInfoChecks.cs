@@ -111,10 +111,11 @@ public static class PkgsInfoChecks
             if (keyNode is not YamlScalarNode { Value: { } key } || (path.Length == 0 && key.StartsWith('_')))
                 continue;
 
-            if (model == typeof(Installer) && key == "arguments")
+            if (model == typeof(Installer) && key == "arguments" &&
+                map.Children.TryGetValue(new YamlScalarNode("args"), out var args) &&
+                args is YamlSequenceNode { Children.Count: > 0 })
             {
-                // Declared on the model, but clients read only args.
-                warn($"has '{path}arguments', which clients ignore; use args");
+                warn($"has both '{path}args' and '{path}arguments'; clients use args");
             }
             else if (properties.TryGetValue(key, out var property))
             {

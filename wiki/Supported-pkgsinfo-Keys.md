@@ -234,7 +234,7 @@ own authoring tools. None of them change what a client does.
 | Key | What actually happens |
 |---|---|
 | `identifier` | Written by the authoring tools and carried into the catalog. The client has no such property, so it is dropped on load. Package identity is `name`, and only `name`. |
-| `installer.arguments` | Accepted by every authoring tool and by `makecatalogs`, but the client's installer model has no `arguments` property. **Your arguments are silently discarded.** Use `installer.args`. |
+| `installer.arguments` | The same list as `installer.args`, under the name the authoring tools write. Passed verbatim when `installer.args` is empty; when both are set, `args` wins. Applies to the installer only, not to `uninstaller` entries. |
 | `installer.identity_name` | Accepted at the `installer:` level and carried into the catalog, but the client reads `identity_name` only from `uninstaller[]` and `installs[]` entries. Setting it on `installer:` does nothing. |
 | `installer_type` (top-level scalar) | Written by `makepkginfo` as a top-level key. It is carried into the catalog, but the client has no such property. The real key is `installer.type`. |
 | `receipts` | Not part of the Cimian schema. It is parsed only by `repoclean`, which reads foreign Munki-shaped pkgsinfo for repo-cleanup purposes. Never read by a client. |

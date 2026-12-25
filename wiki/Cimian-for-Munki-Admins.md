@@ -80,6 +80,9 @@ Full reference: [Manifests](Manifests).
 
 ## pkgsinfo keys that transfer
 
+Installer arguments go in `installer.args`. `installer.arguments`, which the import tools write,
+is read too when `args` is empty.
+
 These behave as you expect: `name`, `display_name`, `version`, `description`, `category`,
 `developer`, `icon_name`, `catalogs`, `requires`, `update_for`, `supported_architectures`,
 `minimum_os_version`, `maximum_os_version`, `blocking_applications`, `unattended_install`,
