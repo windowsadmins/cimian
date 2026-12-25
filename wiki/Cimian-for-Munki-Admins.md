@@ -283,7 +283,7 @@ key looks like any other and does nothing on the client.
 `installer.hash`, the same digest the client verifies, and so reads every payload in full. It
 is off by default.
 
-**Postflight is weaker than Munki's.** It does not run at all in a `--checkonly` session or
+**Postflight is weaker than Munki's.** It runs after check-only runs as Munki's does, but not
 after an unhandled exception, and a non-zero exit is logged as a warning and changes nothing.
 Preflight is stopped after 10 minutes and postflight after 15, so a hanging script delays a
 run rather than blocking it forever. See [Preflight And Postflight Scripts](Preflight-And-Postflight-Scripts).

@@ -635,6 +635,12 @@ public class UpdateEngine : IDisposable
                 // Write InstallInfo.yaml for MSC GUI
                 WriteInstallInfo(manifestItems, toInstall, toUpdate, toUninstall, catalogMap);
 
+                // Postflight runs after a check too, as in Munki, so what the check found
+                // reaches the reporting client now and not after the next install run.
+                // Same order as an install run: reports on disk, postflight, end session.
+                _sessionLogger?.GenerateReportsNow();
+                await RunPostflightAfterReportsAsync(skipPostflight, cancellationToken);
+
                 // End session for check-only
                 EndSessionWithSummary("completed", toInstall.Count, toUpdate.Count, toUninstall.Count, 0, 0, manifestItems);
                 return 0;
@@ -933,26 +939,6 @@ public class UpdateEngine : IDisposable
             // ones with nothing to remove are dropped too, so this runs with no uninstalls.
             await CleanUpSelfServeUninstallsAsync(uninstallOutcomes);
 
-            // Runs the postflight script once the session's reports are on disk, so
-            // whatever it hands to the reporting client is this session's state.
-            async Task RunPostflightAfterReportsAsync()
-            {
-                if (skipPostflight || _config.NoPostflight) return;
-                // Must be called BEFORE EndSessionWithSummary. EndSession closes the
-                // session log files, and a postflight run after that is invisible -
-                // which is exactly how the first attempt at this fix shipped a client
-                // where postflight silently never ran at all.
-                LogInfo("----------------------------------------------------------------------");
-                LogInfo("POSTFLIGHT EXECUTION");
-                LogInfo("----------------------------------------------------------------------");
-                _sessionLogger?.Log("INFO", "Running postflight script...");
-                var (postflightSuccess, postflightOutput) = await _scriptService.RunPostflightAsync(cancellationToken);
-                if (!postflightSuccess)
-                {
-                    ConsoleLogger.Warn($"Postflight script failed: {postflightOutput}");
-                }
-            }
-
             // Combine install + uninstall outcomes keyed by lower-invariant name so
             // CollectSessionItems can stamp each manifest item with its real result.
             var outcomesByName = new Dictionary<string, ItemOutcome>(StringComparer.OrdinalIgnoreCase);
@@ -1008,7 +994,7 @@ public class UpdateEngine : IDisposable
                 // this session's results, so it has to run after the reports exist -
                 // and before EndSession, which closes the log files.
                 _sessionLogger?.GenerateReportsNow();
-                await RunPostflightAfterReportsAsync();
+                await RunPostflightAfterReportsAsync(skipPostflight, cancellationToken);
 
                 EndSessionWithSummary("completed", toInstall.Count, toUpdate.Count, toUninstall.Count,
                     toInstall.Count + toUpdate.Count + toUninstall.Count, 0, manifestItems);
@@ -1038,7 +1024,7 @@ public class UpdateEngine : IDisposable
 
                 // A partial failure is exactly the session a fleet report most needs.
                 _sessionLogger?.GenerateReportsNow();
-                await RunPostflightAfterReportsAsync();
+                await RunPostflightAfterReportsAsync(skipPostflight, cancellationToken);
 
                 EndSessionWithSummary("partial_failure", toInstall.Count, toUpdate.Count, toUninstall.Count,
                     successCount, failCount, manifestItems);
@@ -1081,6 +1067,38 @@ public class UpdateEngine : IDisposable
             // Always send quit and dispose resources
             _statusReporter?.Dispose();
             _sessionLogger?.Dispose();
+        }
+    }
+
+    /// <summary>For tests: what runs as the postflight script.</summary>
+    internal Func<CancellationToken, Task<(bool Success, string Output)>>? PostflightRunner { get; set; }
+
+    /// <summary>
+    /// Runs the postflight script once the session's reports are on disk, so whatever it hands to
+    /// the reporting client is this session's state. It must be called before the session ends,
+    /// which closes the log files. A script that fails, times out or cannot be started is a warning
+    /// and nothing more: it never changes the result of the run.
+    /// </summary>
+    internal async Task RunPostflightAfterReportsAsync(bool skipPostflight, CancellationToken cancellationToken)
+    {
+        if (skipPostflight || _config.NoPostflight) return;
+
+        LogInfo("----------------------------------------------------------------------");
+        LogInfo("POSTFLIGHT EXECUTION");
+        LogInfo("----------------------------------------------------------------------");
+        _sessionLogger?.Log("INFO", "Running postflight script...");
+        try
+        {
+            var run = PostflightRunner ?? _scriptService.RunPostflightAsync;
+            var (success, output) = await run(cancellationToken);
+            if (!success)
+            {
+                ConsoleLogger.Warn($"Postflight script failed: {output}");
+            }
+        }
+        catch (Exception ex)
+        {
+            ConsoleLogger.Warn($"Postflight script failed: {ex.Message}");
         }
     }
 
