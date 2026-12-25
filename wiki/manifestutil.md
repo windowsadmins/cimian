@@ -1,10 +1,9 @@
 # manifestutil
 
-`manifestutil` creates manifest files in the repo and adds or removes items from
-their four package sections. It can also file self-service requests on the client
-it runs on. It is a small, flag-driven tool: everything it cannot do — includes,
-catalogs, conditional items — you do by editing the manifest YAML directly. This
-page covers every option and shows the edits you will actually make.
+`manifestutil` creates, shows, searches, copies, renames and deletes manifests in the
+repo, and edits their item lists, catalogs and included manifests. It can also file
+self-service requests on the client it runs on. It is a flag-driven tool; conditional
+items you edit in the manifest YAML directly. This page covers every option.
 
 ## Synopsis
 
@@ -13,6 +12,13 @@ manifestutil [-l|--list-manifests] [-n|--new-manifest <name>]
              [-m|--manifest <name>] [-a|--add-pkg <package>]
              [-r|--remove-pkg <package>] [-s|--section <section>]
              [--selfservice-request <package>] [--selfservice-remove <package>]
+             [-d|--display-manifest <name> [--expand-includes]] [--find <text>]
+             [--list-catalogs] [--list-catalog-items <catalog>]
+             [--copy-manifest <name> --new-name <name>]
+             [--rename-manifest <name> --new-name <name>] [--delete-manifest <name>]
+             [--add-catalog <catalog>] [--remove-catalog <catalog>]
+             [--add-included-manifest <name>] [--remove-included-manifest <name>]
+             [--move-install-to-uninstall <package>]
              [-c|--config <path>] [-V]
 ```
 
@@ -39,9 +45,68 @@ can read a repo path (see below); without one it exits 1.
 | `--help` | — | — | — | Print usage and exit. |
 
 `--section` accepts exactly `managed_installs`, `managed_uninstalls`,
-`managed_updates` and `optional_installs`. Matching is case-insensitive; anything
-else is an error and exits 1. There is no `included_manifests` section here — see
-[Including another manifest](#including-another-manifest).
+`managed_updates`, `optional_installs`, `default_installs` and `featured_items`.
+Matching is case-insensitive; anything else is an error and exits 1. Catalogs and
+included manifests have their own options, below.
+
+## Reading the repo
+
+| Option | Effect |
+|---|---|
+| `--display-manifest <name>` | Print the manifest file. |
+| `--display-manifest <name> --expand-includes` | Print it with each included manifest's contents in place. A manifest already shown is left as its name. |
+| `--find <text>` | Search every manifest, subfolders and conditional items included, and print `manifest: key: value` for each match. Case-insensitive. |
+| `--list-catalogs` | List the catalogs in the repo. |
+| `--list-catalog-items <catalog>` | List the item names in one catalog. |
+
+```
+manifestutil --display-manifest WORKSTATION-01 --expand-includes
+```
+
+```
+manifestutil --find ExampleApp
+```
+
+## Copying, renaming and deleting
+
+```
+manifestutil --copy-manifest WORKSTATION-01 --new-name WORKSTATION-02
+```
+
+```
+manifestutil --rename-manifest WORKSTATION-02 --new-name labs/WORKSTATION-02
+```
+
+```
+manifestutil --delete-manifest labs/WORKSTATION-02
+```
+
+An existing manifest is never overwritten. A `name:` line that matched the old file name
+is updated. Renaming and deleting warn about each manifest that still includes the old
+name; those are not edited for you.
+
+## Catalogs, included manifests and moving an item
+
+Each of these needs `--manifest`:
+
+```
+manifestutil --manifest WORKSTATION-01 --add-catalog Production
+```
+
+```
+manifestutil --manifest WORKSTATION-01 --add-included-manifest site-default
+```
+
+```
+manifestutil --manifest WORKSTATION-01 --move-install-to-uninstall ExampleApp
+```
+
+`--remove-catalog` and `--remove-included-manifest` reverse the first two. An included
+manifest must exist. `--move-install-to-uninstall` exits 1 if the item is not in
+`managed_installs`.
+
+These commands, and those in the two sections above, run one at a time and cannot be
+combined with other actions.
 
 ## How it finds the repo
 
@@ -121,9 +186,9 @@ managed_installs:
 ```
 
 Adding an item that is already in that section is a no-op — the comparison is
-case-insensitive, and the file is rewritten unchanged. `manifestutil` does not
-check that the item exists in any catalog, so a typo is accepted silently and
-only shows up as an unresolved item on a client.
+case-insensitive, and the file is rewritten unchanged. If the repo has catalogs and none
+holds the item, `manifestutil` adds it anyway and warns, so run `makecatalogs` after
+importing and before editing manifests.
 
 The same form with `--section` targets the other lists:
 
@@ -168,41 +233,19 @@ does not uninstall it. To uninstall, add the item to `managed_uninstalls` — se
 If the target manifest file does not exist, both `--add-pkg` and `--remove-pkg`
 fail with `Error: Manifest file not found: <path>` and exit 1.
 
-## Including another manifest
-
-`manifestutil` cannot edit `included_manifests`. Add the key by hand:
-
-```yaml
-name: WORKSTATION-01
-included_manifests:
-- site-default
-- lab-shared
-catalogs:
-- Production
-managed_installs:
-- ExampleApp
-```
+## What saving keeps
 
 Included manifest names are written without the `.yaml` extension, and any
-backslashes in them are normalised to forward slashes when the file is saved —
-including by `manifestutil` itself, the next time it edits that manifest.
-
-`catalogs:` is likewise not editable through the tool. Both keys survive
-`manifestutil` edits untouched. See [Manifests](Manifests) for what these keys mean and
-how inclusion resolves.
-
-Every other key survives too. When `--add-pkg` or `--remove-pkg` saves a manifest, it keeps
-`conditional_items` and any key it does not know, in the order they were in. Comments are
-lost.
+backslashes in them are normalised to forward slashes when the file is saved. When
+`manifestutil` saves a manifest it keeps `conditional_items` and any key it does not
+know, in the order they were in. Comments are lost. See [Manifests](Manifests) for
+what the keys mean and how inclusion resolves.
 
 ## Listing what a manifest resolves to
 
-`manifestutil` has no resolve or preview command. It reads and writes one file at
-a time and never follows `included_manifests`, so `--list-manifests` tells you
-which manifests exist, not what any of them produces.
-
-To see the resolved set for a client, run a check-only session on that client and
-read the result:
+`--expand-includes` shows the manifest tree, but does not evaluate conditions or look
+items up in catalogs. To see the resolved set for a client, run a check-only session on
+that client and read the result:
 
 ```
 managedsoftwareupdate --checkonly
@@ -278,7 +321,7 @@ manifestutil --manifest WORKSTATION-01 --add-pkg ExampleApp
 |---|---|
 | 0 | The action succeeded, including "already present" and "was not there". |
 | 1 | The configuration file is missing, or sets no `RepoPath`. |
-| 1 | `--section` is not one of the four valid names. |
+| 1 | `--section` is not one of the valid names. |
 | 1 | `<RepoPath>\manifests` does not exist. |
 | 1 | `--new-manifest` names a manifest that already exists. |
 | 1 | The manifest named by `--manifest` does not exist. |
@@ -287,13 +330,12 @@ manifestutil --manifest WORKSTATION-01 --add-pkg ExampleApp
 ## Limitations
 
 - No interactive mode. Every action is one command.
-- Only the four package sections are editable. `included_manifests`, `catalogs`,
-  `conditional_items` and any other key must be hand-edited.
+- `conditional_items`, `managed_profiles`, `managed_apps` and any other key not
+  covered above must be hand-edited.
 - Saving a manifest loses its comments.
-- Items are never validated against catalogs, so misspelled package names are
-  accepted.
+- An item missing from every catalog is warned about, not refused.
 - `--list-manifests` does not recurse into subdirectories of `manifests\`.
-- There is no command to show a manifest's contents or its resolved item set.
+- There is no command to evaluate a manifest into its resolved item set.
 - Nothing is written to the repo's version control; commit the changed manifest
   yourself. See [Cimian With Git](Cimian-With-Git).
 

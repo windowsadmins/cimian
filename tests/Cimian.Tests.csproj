@@ -27,6 +27,9 @@
   <ItemGroup>
     <Compile Include="..\gui\ManagedSoftwareCenter\Services\NotificationRoute.cs" Link="ManagedSoftwareCenter\NotificationRoute.cs" />
     <Compile Include="..\gui\ManagedSoftwareCenter\Services\PowerAction.cs" Link="ManagedSoftwareCenter\PowerAction.cs" />
+    <Compile Include="..\gui\ManagedSoftwareCenter\Models\ProgressMessage.cs" Link="ManagedSoftwareCenter\ProgressMessage.cs" />
+    <Compile Include="..\gui\ManagedSoftwareCenter\Services\INotificationService.cs" Link="ManagedSoftwareCenter\INotificationService.cs" />
+    <Compile Include="..\gui\ManagedSoftwareCenter\Services\InstallResultNotifier.cs" Link="ManagedSoftwareCenter\InstallResultNotifier.cs" />
   </ItemGroup>
 
   <ItemGroup>

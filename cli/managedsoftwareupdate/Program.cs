@@ -258,7 +258,7 @@ public class Program
             ConfigurationService.ApplyCommandLineVerbosity(config, effectiveVerbosity);
 
             // Create and run update engine
-            using var engine = new UpdateEngine(config);
+            using var engine = new UpdateEngine(config, options.ConfigPath);
 
             var result = await engine.RunAsync(
                 checkOnly: options.CheckOnly,

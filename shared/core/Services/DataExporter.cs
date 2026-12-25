@@ -2,6 +2,8 @@
 // Migrated from Go pkg/reporting/reporting.go
 
 using System.Text.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using Cimian.Core.Models;
 using Microsoft.Win32;
@@ -414,7 +416,7 @@ public class DataExporter
 
         // Then update with historical session data
         var sessions = GetRecentSessions(limitDays);
-        foreach (var sessionDir in sessions)
+        foreach (var sessionDir in Enumerable.Reverse(sessions))
         {
             ProcessSessionForItems(sessionDir, itemStats);
         }
@@ -453,13 +455,14 @@ public class DataExporter
         try
         {
             var recentSessions = GetRecentSessions(7); // Last 7 days of sessions
+            recentSessions.Reverse(); // oldest first, so the last attempt is the latest
             foreach (var sessionDir in recentSessions)
             {
                 var eventsPath = Path.Combine(_baseDir, sessionDir, "events.jsonl");
                 if (!File.Exists(eventsPath))
                     continue;
 
-                foreach (var line in File.ReadLines(eventsPath))
+                foreach (var line in ReadEventLines(eventsPath))
                 {
                     if (string.IsNullOrWhiteSpace(line))
                         continue;
@@ -485,12 +488,18 @@ public class DataExporter
                             (eventData.TryGetValue("package_version", out var pv) ? pv.GetString() : null) ??
                             (eventData.TryGetValue("version",         out var v)  ? v.GetString()  : "");
 
+                        // An attempt is a finished action: not a status check, and not
+                        // the "started" line that precedes every outcome.
+                        if (action?.ToLowerInvariant() is not ("install" or "update" or "uninstall" or "remove")
+                            || string.Equals(status, "started", StringComparison.OrdinalIgnoreCase))
+                            continue;
+
                         if (!packageHistory.ContainsKey(packageName))
                             packageHistory[packageName] = new List<ItemAttempt>();
 
                         packageHistory[packageName].Add(new ItemAttempt
                         {
-                            SessionId = sessionDir,
+                            SessionId = ToSessionId(sessionDir),
                             Timestamp = timestamp ?? "",
                             Action = action ?? "",
                             Status = status ?? "",
@@ -547,10 +556,22 @@ public class DataExporter
                 // there is no event history for the package.
                 InstallCount = packageInstallCounts.GetValueOrDefault(pkg.Name),
                 FailureCount = packageFailureCounts.GetValueOrDefault(pkg.Name),
-                RecentAttempts = packageHistory.TryGetValue(pkg.Name, out var hist)
-                                    ? hist.TakeLast(5).ToList()
-                                    : new List<ItemAttempt>()
+                StatusReason = pkg.StatusReason,
+                StatusReasonCode = pkg.StatusReasonCode,
+                DetectionMethod = pkg.DetectionMethod
             };
+
+            var attempts = packageHistory.TryGetValue(pkg.Name, out var hist)
+                ? hist.TakeLast(5).ToList()
+                : new List<ItemAttempt>();
+
+            // ReportMate takes the last attempt's status over current_status when it has
+            // no version pair to compare and the item is not in error. List the history
+            // only where it cannot replace the status.
+            var hasVersionPair = !string.IsNullOrEmpty(pkg.Version) && !string.IsNullOrEmpty(pkg.InstalledVersion);
+            record.RecentAttempts = hasVersionPair || normalizedStatus == "Error"
+                ? attempts
+                : new List<ItemAttempt>();
 
             if (!string.IsNullOrEmpty(pkg.ErrorMessage))
             {
@@ -564,9 +585,9 @@ public class DataExporter
                 record.WarningCount = 1;
             }
 
-            if (record.RecentAttempts.Count > 0)
+            if (attempts.Count > 0)
             {
-                var (loopDetected, loopDetails) = DetectInstallLoopEnhanced(record.RecentAttempts, pkg.Name);
+                var (loopDetected, loopDetails) = DetectInstallLoopEnhanced(attempts, pkg.Name);
                 record.InstallLoopDetected = loopDetected;
                 record.LoopDetails = loopDetails;
             }
@@ -863,15 +884,21 @@ public class DataExporter
         if (!Directory.Exists(_baseDir))
             return sessions;
 
-        var cutoffDate = DateTime.UtcNow.AddDays(-limitDays);
+        var cutoffDate = DateTime.UtcNow.AddDays(-limitDays).Date;
 
-        foreach (var dir in Directory.GetDirectories(_baseDir))
+        // SessionLogger nests sessions as YYYY-MM-DD/HHMM; older ones are flat.
+        var candidates = Directory.GetDirectories(_baseDir)
+            .SelectMany(dir => IsDayDirectory(Path.GetFileName(dir))
+                ? Directory.GetDirectories(dir)
+                : new[] { dir });
+
+        foreach (var dir in candidates)
         {
-            var dirName = Path.GetFileName(dir);
+            var dirName = Path.GetRelativePath(_baseDir, dir);
             if (IsValidSessionDir(dir))
             {
                 // Try to parse date from directory name (format: YYYYMMDD-HHMMSS or similar)
-                if (TryParseSessionDate(dirName, out var sessionDate))
+                if (TryParseSessionDate(Path.GetDirectoryName(dirName) is { Length: > 0 } day ? day : dirName, out var sessionDate))
                 {
                     if (sessionDate >= cutoffDate)
                         sessions.Add(dirName);
@@ -885,8 +912,26 @@ public class DataExporter
         }
 
         // Sort by name descending (most recent first)
-        sessions.Sort((a, b) => string.Compare(b, a, StringComparison.Ordinal));
+        sessions.Sort((a, b) => string.Compare(ToSessionId(b), ToSessionId(a), StringComparison.Ordinal));
         return sessions;
+    }
+
+    private static bool IsDayDirectory(string name) =>
+        DateTime.TryParseExact(name, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out _);
+
+    /// <summary>The session id (yyyy-MM-dd-HHmm) for a session directory under the logs root.</summary>
+    private static string ToSessionId(string sessionDir) =>
+        sessionDir.Replace(Path.DirectorySeparatorChar, '-');
+
+    /// <summary>
+    /// Reads an events.jsonl that the running session may still hold open for writing.
+    /// </summary>
+    private static IEnumerable<string> ReadEventLines(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        while (reader.ReadLine() is { } line)
+            yield return line;
     }
 
     private bool IsValidSessionDir(string sessionPath)
@@ -905,7 +950,8 @@ public class DataExporter
         {
             "yyyyMMdd-HHmmss",
             "yyyy-MM-dd-HH-mm-ss",
-            "yyyyMMddHHmmss"
+            "yyyyMMddHHmmss",
+            "yyyy-MM-dd"
         };
 
         foreach (var format in formats)
@@ -1239,7 +1285,7 @@ public class DataExporter
         if (!File.Exists(eventsPath))
             return;
 
-        foreach (var line in File.ReadLines(eventsPath))
+        foreach (var line in ReadEventLines(eventsPath))
         {
             if (string.IsNullOrWhiteSpace(line))
                 continue;
@@ -1320,13 +1366,13 @@ public class DataExporter
 
                 stats.LastAttemptTime = timestamp ?? "";
                 stats.LastAttemptStatus = status ?? "";
-                stats.LastSeenInSession = sessionDir;
+                stats.LastSeenInSession = ToSessionId(sessionDir);
                 stats.LastUpdate = timestamp ?? "";
 
                 // Track recent attempts for loop detection
                 stats.RecentAttempts.Add(new ItemAttempt
                 {
-                    SessionId = sessionDir,
+                    SessionId = ToSessionId(sessionDir),
                     Timestamp = timestamp ?? "",
                     Action = action ?? "",
                     Status = status ?? "",
@@ -1449,9 +1495,9 @@ public class DataExporter
 
     private static string GeneratePackageId(string packageName)
     {
-        // Simple hash-based ID generation
-        var hash = packageName.GetHashCode();
-        return $"pkg_{Math.Abs(hash):x8}";
+        // string.GetHashCode is randomized per process, which gave an item a new id every run.
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(packageName.ToLowerInvariant()));
+        return $"pkg_{Convert.ToHexString(hash, 0, 4).ToLowerInvariant()}";
     }
 
     private static string CategorizeError(string errorMsg, string message)

@@ -209,7 +209,7 @@ public class PkgInfoBuilder
         // Build installer info
         try
         {
-            var sizeKB = _extractor.GetFileSizeKB(installerPath);
+            var size = _extractor.GetFileSize(installerPath);
             var hash = _extractor.CalculateSha256(installerPath);
 
             pkgsinfo.Installer = new Installer
@@ -217,7 +217,7 @@ public class PkgInfoBuilder
                 Location = NormalizeWindowsPath(Path.GetFileName(installerPath)),
                 Hash = hash,
                 Type = installerType,
-                Size = sizeKB
+                Size = size
             };
             // ProductCode/UpgradeCode intentionally left off the installer block —
             // they're carried in the installs[] type=msi entry above.

@@ -2024,7 +2024,7 @@ if ($results.Count -gt 0) {{
         }
 
         File.WriteAllText(BootstrapFlagFile,
-            $"Bootstrap mode enabled at: {DateTime.Now:O}\n");
+            $"{Cimian.Core.Services.TriggerRequests.BootstrapModeMarker} {DateTime.Now:O}\n");
     }
 
     /// <summary>

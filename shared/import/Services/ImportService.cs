@@ -149,7 +149,7 @@ public class ImportService
         prompter.ReportInfo("Calculating file hash...");
         var fileHash = MetadataExtractor.CalculateSHA256(packagePath);
         var fileInfo = new FileInfo(packagePath);
-        var fileSizeKB = fileInfo.Length / 1024;
+        var fileSize = fileInfo.Length;
 
         // Step 8: Build PkgsInfo
         var displayName = metadata.ID;
@@ -173,7 +173,7 @@ public class ImportService
             {
                 Hash = fileHash,
                 Type = metadata.InstallerType,
-                Size = fileSizeKB
+                Size = fileSize
             },
             Uninstaller = uninstaller != null ? [uninstaller] : null,
             UnattendedInstall = metadata.UnattendedInstall,

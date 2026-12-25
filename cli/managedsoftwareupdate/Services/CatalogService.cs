@@ -39,6 +39,9 @@ public class CatalogService : IDisposable
             _httpClient.Dispose();
     }
 
+    // Set when a catalog download fails this run.
+    private bool _downloadFailed;
+
     /// <summary>
     /// Downloads and loads all configured catalogs, keeping one item per name: the highest
     /// version whose installable_condition this computer meets. When it meets none, the
@@ -102,7 +105,33 @@ public class CatalogService : IDisposable
             }
         }
 
+        // The reports read every cached catalog, so one that is no longer configured goes.
+        // Kept while any download fails: it may be all there is.
+        if (!_downloadFailed)
+            RemoveUnlistedCachedCatalogs(catalogs);
+
         return items;
+    }
+
+    private void RemoveUnlistedCachedCatalogs(List<string> catalogs)
+    {
+        if (!Directory.Exists(_config.CatalogsPath)) return;
+        var listed = catalogs
+            .Select(c => Path.GetFullPath(Path.Combine(_config.CatalogsPath, RepoPaths.CatalogFileName(c, RepoFormat.Yaml))))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var file in Directory.GetFiles(_config.CatalogsPath, "*.yaml"))
+        {
+            if (listed.Contains(Path.GetFullPath(file))) continue;
+            try
+            {
+                File.Delete(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                ConsoleLogger.Debug($"Could not remove unused cached catalog {file}: {ex.Message}");
+            }
+        }
     }
 
     /// <summary>
@@ -140,18 +169,24 @@ public class CatalogService : IDisposable
                 {
                     Directory.CreateDirectory(dir);
                 }
-                await File.WriteAllTextAsync(localPath, content);
+                // Parsed before it is saved, so a bad response never replaces the cached copy.
+                items = ParseCatalog(content, out var parsed);
+                if (!parsed)
+                    throw new InvalidDataException("the response is not a catalog");
+
+                var downloadPath = localPath + ".downloading";
+                await File.WriteAllTextAsync(downloadPath, content);
+                File.Move(downloadPath, localPath, overwrite: true);
                 ConsoleLogger.Debug($"File saved successfully file: {localPath} size: {content.Length}");
                 ConsoleLogger.Debug($"Download completed successfully file: {localPath}");
                 ConsoleLogger.Debug($"Downloaded catalog: {catalogName}");
-
-                items = ParseCatalog(content);
             }
             else
             {
                 ConsoleLogger.Warn($"Failed to download catalog {catalogName}: {response.StatusCode}");
                 // Try to load from local cache
                 ConsoleLogger.Info($"    Falling back to local cache: {localPath}");
+                _downloadFailed = true;
                 items = LoadLocalCatalog(localPath);
             }
         }
@@ -160,6 +195,7 @@ public class CatalogService : IDisposable
             ConsoleLogger.Warn($"Error downloading catalog {catalogName}: {ex.Message}");
             // Try to load from local cache
             ConsoleLogger.Info($"    Falling back to local cache: {localPath}");
+            _downloadFailed = true;
             items = LoadLocalCatalog(localPath);
         }
 
@@ -250,9 +286,13 @@ public class CatalogService : IDisposable
         return items;
     }
 
-    private List<CatalogItem> ParseCatalog(string yaml)
+    private List<CatalogItem> ParseCatalog(string yaml) => ParseCatalog(yaml, out _);
+
+    private List<CatalogItem> ParseCatalog(string yaml, out bool parsed)
     {
-        var items = DeserializeCatalog(yaml);
+        var result = DeserializeCatalog(yaml);
+        parsed = result != null;
+        var items = result ?? new List<CatalogItem>();
         foreach (var item in items)
         {
             item.NormalizeMunkiInstallerKeys();
@@ -260,7 +300,7 @@ public class CatalogService : IDisposable
         return items;
     }
 
-    private static List<CatalogItem> DeserializeCatalog(string yaml)
+    private static List<CatalogItem>? DeserializeCatalog(string yaml)
     {
         try
         {
@@ -279,7 +319,7 @@ public class CatalogService : IDisposable
             }
             catch
             {
-                return new List<CatalogItem>();
+                return null;
             }
         }
     }
@@ -677,7 +717,8 @@ public class CatalogService : IDisposable
 
     /// <summary>
     /// Orders a run's install list so that every item stands after the items it
-    /// <c>requires</c>, directly or through other catalog items.
+    /// <c>requires</c>, directly or through other catalog items, and after the items
+    /// in the run that it is <c>update_for</c>. Where the two disagree, requires wins.
     /// </summary>
     /// <remarks>
     /// The order is otherwise the one given: an item moves only as far forward
@@ -725,10 +766,41 @@ public class CatalogService : IDisposable
                 }
             }
 
+            if (node?.UpdateFor != null)
+            {
+                foreach (var target in node.UpdateFor)
+                {
+                    if (string.IsNullOrEmpty(target)) continue;
+                    if (!inRun.TryGetValue(target, out var baseItem)
+                        && !inRun.TryGetValue(SplitNameAndVersion(target).name, out baseItem)) continue;
+                    // A base item that requires its own update is installed after it.
+                    if (RequiresItem(baseItem, node.Name)) continue;
+                    Visit(baseItem.Name, baseItem);
+                }
+            }
+
             if (node != null && inRun.TryGetValue(name, out var runItem) && ReferenceEquals(runItem, node))
             {
                 ordered.Add(node);
             }
+        }
+
+        bool RequiresItem(CatalogItem from, string wanted)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var pending = new Stack<CatalogItem>();
+            pending.Push(from);
+            while (pending.Count > 0)
+            {
+                foreach (var reqEntry in pending.Pop().Requires ?? new List<string>())
+                {
+                    var (reqName, _) = SplitNameAndVersion(reqEntry);
+                    if (string.Equals(reqName, wanted, StringComparison.OrdinalIgnoreCase)) return true;
+                    if (seen.Add(reqName) && catalog.TryGetValue(reqName.ToLowerInvariant(), out var next))
+                        pending.Push(next);
+                }
+            }
+            return false;
         }
 
         foreach (var item in runItems)
@@ -842,6 +914,13 @@ public class CatalogService : IDisposable
 
         return dependentItems;
     }
+
+    /// <summary>
+    /// Whether a dependent is removed before the item it requires: it has to be installed, and
+    /// not already on its way out, which is what stops items that require each other from looping.
+    /// </summary>
+    public static bool ShouldRemoveDependentFirst(string dependentName, List<string> installedItems, ISet<string> removing) =>
+        !removing.Contains(dependentName) && IsItemInstalled(dependentName, installedItems);
 
     /// <summary>
     /// Splits an item name that may contain a version suffix.

@@ -135,8 +135,8 @@ item that no loaded catalog offers, and the item is then simply absent.
 Get-ChildItem "$env:ProgramData\ManagedInstalls\catalogs"
 ```
 
-Each run empties this directory before downloading, so a missing catalog file means the
-last run could not download it; the run log names the URL and the error. A catalog that
+A catalog that cannot be downloaded is read from the copy saved by an earlier run, so the file
+can be older than the last run; the run log names the URL and the error. A catalog that
 was never regenerated after a pkgsinfo was added will not contain the item at all.
 
 Note that catalog precedence is highest version wins, not list order. Listing a catalog

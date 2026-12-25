@@ -57,9 +57,13 @@ public class UpdateEngine : IDisposable
     /// <summary>Opens the SelfServeManifest.yaml whose removals are consumed; tests open a temp file instead.</summary>
     internal Func<SelfServiceManifestService> CreateSelfServeManifestService { get; init; } = () => new SelfServiceManifestService();
 
-    public UpdateEngine(CimianConfig config)
+    // The file this run was started with, so a reload after preflight reads the same one.
+    private readonly string _configPath;
+
+    public UpdateEngine(CimianConfig config, string? configPath = null)
     {
         _config = config;
+        _configPath = configPath ?? CimianConfig.ConfigPath;
         _configService = new ConfigurationService();
         _manifestService = new ManifestService(config);
         _catalogService = new CatalogService(config);
@@ -401,7 +405,7 @@ public class UpdateEngine : IDisposable
 
                 // Reload configuration after preflight - preflight script may have updated config
                 // preflight sets SoftwareRepoURL, ClientIdentifier, etc.
-                _config = _configService.LoadConfig();
+                _config = _configService.LoadConfig(_configPath);
                 
                 // Command-line verbosity still outranks whatever the reload read
                 ConfigurationService.ApplyCommandLineVerbosity(_config, verbosity);
@@ -488,7 +492,12 @@ public class UpdateEngine : IDisposable
                 x => (x.Reason, x.Cause, x.InstalledVersion, x.WasUpdate, x.PendingRestart));
 
             // AutoRemove: queue uninstall for packages installed by Cimian but no longer in any manifest
-            if (_config.AutoRemove)
+            if (_manifestService.FetchFailed && (_config.AutoRemove || _config.UsageStaleUninstallEnabled))
+            {
+                LogInfo("A manifest could not be fetched - skipping automatic removals this run");
+            }
+
+            if (_config.AutoRemove && !_manifestService.FetchFailed)
             {
                 var autoRemoveItems = IdentifyAutoRemoveItems(manifestItems, catalogMap);
                 if (autoRemoveItems.Count > 0)
@@ -509,7 +518,7 @@ public class UpdateEngine : IDisposable
             // dependency walker — and placed before the downstream filters so
             // install_window / blocking_applications / unattended gating apply
             // to these uninstalls the same as any other.
-            if (_config.UsageStaleUninstallEnabled)
+            if (_config.UsageStaleUninstallEnabled && !_manifestService.FetchFailed)
             {
                 // Resolved here rather than in the constructor: preflight can
                 // reload _config, and the source's lazy snapshot should reflect
@@ -740,6 +749,8 @@ public class UpdateEngine : IDisposable
             {
                 LogInfo($"{blockedItems.Count} item(s) deferred while blocking applications are running");
             }
+
+            DeferForDiskSpace(toInstall, toUpdate);
 
             // Auto mode + active user: restrict to items that can run silently
             // without disrupting the session. An item is eligible only if it is
@@ -1522,7 +1533,7 @@ public class UpdateEngine : IDisposable
                     {
                         // Munki 7 processRemoval: in the catalog, removable, and installed.
                         var decision = DecideSelfServeRemoval(catalogItem,
-                            () => _statusService.CheckUninstallStatus(catalogItem, _config.CachePath).NeedsAction,
+                            () => CheckRemovalStatus(catalogItem!).NeedsAction,
                             out var selfServeReason);
                         if (decision == SelfServeRemovalDecision.Remove)
                         {
@@ -1539,7 +1550,7 @@ public class UpdateEngine : IDisposable
                     {
                         // Check before removing: an item that is already gone would
                         // otherwise run its uninstaller and postuninstall_script every run.
-                        var removalStatus = _statusService.CheckUninstallStatus(catalogItem, _config.CachePath);
+                        var removalStatus = CheckRemovalStatus(catalogItem);
                         ConsoleLogger.Detail($"    CheckUninstallStatus for {item.Name}: NeedsAction={removalStatus.NeedsAction}, Status={removalStatus.Status}, Reason={removalStatus.Reason}");
                         _sessionLogger?.LogStatusCheck(
                             catalogItem.Name, catalogItem.Version, removalStatus.Status,
@@ -2145,7 +2156,7 @@ public class UpdateEngine : IDisposable
         string? clientIdentifierNow;
         try
         {
-            clientIdentifierNow = _configService.LoadConfig().ClientIdentifier;
+            clientIdentifierNow = _configService.LoadConfig(_configPath).ClientIdentifier;
         }
         catch (Exception ex)
         {
@@ -2389,6 +2400,13 @@ public class UpdateEngine : IDisposable
                     continue;
                 }
 
+                if (_diskDeferred.Contains(depItem.Name))
+                {
+                    ConsoleLogger.Error($"Required dependency deferred for disk space: {depName} (for {itemName})");
+                    outcomes.Add(CatalogService.RequirementFailureOutcome(item, dep, DateTime.UtcNow));
+                    return false;
+                }
+
                 // Download the dependency if not already downloaded
                 if (!downloadedPaths.ContainsKey(depItem.Name))
                 {
@@ -2401,7 +2419,8 @@ public class UpdateEngine : IDisposable
 
                 // Recursively process the dependency
                 var newScheduled = new List<string>(scheduledItems) { dep };
-                if (!await ProcessInstallWithDependenciesAsync(dep, installedItems, newScheduled, downloadedPaths, outcomes, cancellationToken))
+                // The catalog is keyed by name, so a requires entry that carries a version is looked up by its name.
+                if (!await ProcessInstallWithDependenciesAsync(depItem.Name, installedItems, newScheduled, downloadedPaths, outcomes, cancellationToken))
                 {
                     ConsoleLogger.Error($"Failed to install required dependency: {dep}");
                     outcomes.Add(CatalogService.RequirementFailureOutcome(item, dep, DateTime.UtcNow));
@@ -2586,7 +2605,7 @@ public class UpdateEngine : IDisposable
             if (_catalogMap.TryGetValue(updateKey, out var updateItem))
             {
                 var status = _statusService.CheckStatus(updateItem, "install", _config.CachePath);
-                if (status.NeedsAction)
+                if (status.NeedsAction && !_diskDeferred.Contains(updateItem.Name))
                 {
                     // Download the update item if not already downloaded
                     if (!downloadedPaths.ContainsKey(updateItem.Name))
@@ -2607,7 +2626,9 @@ public class UpdateEngine : IDisposable
                 }
                 else
                 {
-                    LogDetail($"Update item {updateItemName} doesn't need action: {status.Reason}");
+                    LogDetail(status.NeedsAction
+                        ? $"Update item {updateItemName} deferred for disk space"
+                        : $"Update item {updateItemName} doesn't need action: {status.Reason}");
                 }
             }
         }
@@ -2624,9 +2645,14 @@ public class UpdateEngine : IDisposable
         string itemName,
         List<string> installedItems,
         List<ItemOutcome> outcomes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        HashSet<string>? removing = null)
     {
         LogDetail($"ProcessUninstallWithDependencies: {itemName}");
+
+        // Items that require each other would otherwise send this round and round.
+        removing ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        removing.Add(itemName);
 
         // Find items that require this item
         var dependentItems = CatalogService.FindItemsRequiring(itemName, _catalogMap);
@@ -2635,10 +2661,10 @@ public class UpdateEngine : IDisposable
         foreach (var depItem in dependentItems)
         {
             // Check if dependent item is actually installed
-            if (CatalogService.IsItemInstalled(depItem.Name, installedItems))
+            if (CatalogService.ShouldRemoveDependentFirst(depItem.Name, installedItems, removing))
             {
                 LogInfo($"Removing dependent item first: {depItem.Name} (requires {itemName})");
-                if (!await ProcessUninstallWithDependenciesAsync(depItem.Name, installedItems, outcomes, cancellationToken))
+                if (!await ProcessUninstallWithDependenciesAsync(depItem.Name, installedItems, outcomes, cancellationToken, removing))
                 {
                     ConsoleLogger.Error($"Failed to remove dependent item: {depItem.Name}");
                     return false;
@@ -2754,16 +2780,25 @@ public class UpdateEngine : IDisposable
         return outcomes;
     }
 
+    /// <summary>Whether a cached catalog is kept for this run: only SYSTEM and Administrators can change it.</summary>
+    internal Func<string, bool> TrustCachedCatalog { get; set; } =
+        path => ManagedInstallsSecurity.IsSafeToExecute(path, out _);
+
     private void CleanManifestsAndCatalogsPreRun()
     {
         try
         {
             // Empty the folder rather than recreate it, so it keeps the permissions repair's
             // SYSTEM and Administrators only ACL: a user able to open a catalog could hold it.
+            // Cached catalogs that only an administrator could have written stay, so a failed
+            // download has a previous copy to fall back to.
             if (Directory.Exists(_config.CatalogsPath))
             {
                 foreach (var entry in new DirectoryInfo(_config.CatalogsPath).EnumerateFileSystemInfos())
                 {
+                    if (entry is FileInfo file && (file.Attributes & FileAttributes.ReparsePoint) == 0
+                        && file.Extension.Equals(".yaml", StringComparison.OrdinalIgnoreCase)
+                        && TrustCachedCatalog(file.FullName)) continue;
                     if (entry is DirectoryInfo dir && (dir.Attributes & FileAttributes.ReparsePoint) == 0) dir.Delete(true);
                     else entry.Delete();
                 }
@@ -2888,7 +2923,7 @@ public class UpdateEngine : IDisposable
         LogInfo($"Verbosity Level: {_verbosity}");
         LogInfo($"Log Level: {(_verbosity >= 2 ? "DEBUG" : "INFO")}");
         LogInfo($"Working Directory: {Environment.CurrentDirectory}");
-        LogInfo($"Config Path: {CimianConfig.ConfigPath}");
+        LogInfo($"Config Path: {_configPath}");
         LogInfo($"Cache Path: {_config.CachePath}");
         LogInfo($"Software Repo URL: {_config.SoftwareRepoURL}");
         LogInfo($"Repository Format: {_config.DescribeRepoFormat()}");
@@ -3475,6 +3510,37 @@ public class UpdateEngine : IDisposable
     /// so the reported status can say "Pending" with a reason instead of defaulting to
     /// "Installed".
     /// </summary>
+    // Items deferred for disk space, so a dependency or update_for pass does not install them anyway.
+    private readonly HashSet<string> _diskDeferred = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Defers installs and updates that need more room than the disk has: twice installer.size,
+    /// which is in bytes.
+    /// </summary>
+    internal void DeferForDiskSpace(List<CatalogItem> toInstall, List<CatalogItem> toUpdate)
+    {
+        foreach (var list in new[] { toInstall, toUpdate })
+        {
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                var item = list[i];
+                var size = item.Installer.Size ?? 0;
+                if (StatusService.HasSufficientDiskSpace(size, null, out var available)) continue;
+
+                var reason = $"Insufficient disk space (installer is {size / (1024 * 1024)}MB, needs twice that free, have {available / (1024 * 1024)}MB)";
+                LogInfo($"Deferred: {item.Name} v{item.Version} ({reason})");
+                _sessionLogger?.LogStatusCheck(
+                    item.Name, item.Version, "deferred",
+                    reason,
+                    Cimian.Core.Models.StatusReasonCode.DiskSpace,
+                    Cimian.Core.Models.DetectionMethod.None, null, true);
+                RecordDeferral(item, list, toInstall, toUpdate, reason, Cimian.Core.Models.StatusReasonCode.DiskSpace);
+                _diskDeferred.Add(item.Name);
+                list.RemoveAt(i);
+            }
+        }
+    }
+
     private void RecordDeferral(
         CatalogItem item,
         List<CatalogItem> list,
@@ -3674,6 +3740,55 @@ public class UpdateEngine : IDisposable
                 });
                 continue;
             }
+            // An item to be removed that this run neither removed nor queued is not
+            // necessarily gone: it may be uninstallable: false or otherwise refused.
+            if (!hadOutcome
+                && catItem != null
+                && action == "uninstall"
+                && !toUninstallNames.Contains(key))
+            {
+                if (!_checkedRemoval.TryGetValue(catItem.Name, out var removal))
+                    removal = CheckRemovalStatus(catItem);
+
+                var checkFailed = removal.Status == "error";
+                // The removal check also answers "nothing to remove" for a copy that is
+                // there but out of date, so ask the install check what it saw.
+                var leftBehind = false;
+                if (!removal.NeedsAction && !checkFailed && string.IsNullOrEmpty(catItem.UninstallcheckScript))
+                {
+                    if (!_checkedStatus.TryGetValue(catItem.Name, out var installCheck))
+                    {
+                        installCheck = _statusService.CheckStatus(catItem, "install", _config.CachePath);
+                        RememberStatus(catItem.Name, installCheck);
+                    }
+                    leftBehind = installCheck.ReasonCode is Cimian.Core.Models.StatusReasonCode.VersionOutdated
+                        or Cimian.Core.Models.StatusReasonCode.UpdateAvailable
+                        or Cimian.Core.Models.StatusReasonCode.HashMismatch;
+                }
+
+                if (removal.NeedsAction || checkFailed || leftBehind)
+                {
+                    var queuable = removal.NeedsAction && catItem.IsUninstallable();
+                    var reason = checkFailed ? removal.Reason
+                        : catItem.IsUninstallable() ? "Still installed, and not removed this run"
+                        : "Still installed: it is uninstallable: false, or has no way to be removed";
+                    items.Add(new SessionPackageInfo
+                    {
+                        Name = mi.Name,
+                        Version = version,
+                        Status = checkFailed ? "Warning" : queuable ? "Pending Removal" : "Installed",
+                        ItemType = itemType,
+                        DisplayName = displayName,
+                        InstalledVersion = removal.InstalledVersion ?? ResolveInstalledVersion(mi.Name, null, version),
+                        WarningMessage = checkFailed ? reason : null,
+                        StatusReason = reason,
+                        StatusReasonCode = leftBehind ? _checkedStatus[catItem.Name].ReasonCode : removal.ReasonCode,
+                        DetectionMethod = removal.DetectionMethod
+                    });
+                    continue;
+                }
+            }
+
             var status = SessionItemStatusResolver.Resolve(
                 hadOutcome ? outcome : null,
                 isPendingInstall:   toInstallNames.Contains(key),
@@ -4087,6 +4202,7 @@ public class UpdateEngine : IDisposable
             Uninstallable = cat?.IsUninstallable() ?? false,
             RestartAction = cat?.RestartAction,
             ForceInstallAfterDate = cat?.ForceInstallAfterDate,
+            BlockingApplications = cat?.BlockingApps is { Count: > 0 } apps ? [.. apps] : null,
         };
         return item;
     }
@@ -4205,6 +4321,12 @@ public class UpdateEngine : IDisposable
         _checkedStatus[name] = status;
         RememberInstalledVersion(name, status);
     }
+
+    /// <summary>This run's removal check for each managed_uninstalls item.</summary>
+    private readonly Dictionary<string, StatusCheckResult> _checkedRemoval = new(StringComparer.OrdinalIgnoreCase);
+
+    private StatusCheckResult CheckRemovalStatus(CatalogItem item) =>
+        _checkedRemoval[item.Name] = _statusService.CheckUninstallStatus(item, _config.CachePath);
 
     /// <summary>
     /// Whether some version of the item is installed, by this run's status check. Used for

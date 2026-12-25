@@ -41,12 +41,12 @@ Two other flag files live beside it and are easy to confuse with it:
 | `.cimian.headless` | the watcher's on-demand trigger for a run with no window |
 | `.cimian.selfupdate` | a staged client self-update, see [Updating Cimian](Updating-Cimian) |
 
-That first row is the trap worth reading twice. `.cimian.bootstrap` serves two purposes.
+That first row is worth reading twice. `.cimian.bootstrap` serves two purposes.
 When the `CimianWatcher` service is running, it treats the appearance of that file as a
-request to run now, and it **deletes the file before launching**
-`managedsoftwareupdate --auto`. So on a machine with the service running you get one
-immediate run that is *not* in bootstrap mode, and the flag is gone. This is true whether
-you create the file by hand or with `--set-bootstrap-mode`, described next.
+request to run now. A file you create by hand is **deleted before the watcher launches**
+`managedsoftwareupdate --auto`, so that run is *not* in bootstrap mode. The file written by
+`--set-bootstrap-mode`, described next, is left in place, so the run it starts is a bootstrap
+run.
 
 Run requests from signed-in users, such as those from Managed Software Center, do not use
 these two files. They arrive in the `triggers\` folder.
@@ -60,9 +60,9 @@ managedsoftwareupdate --set-bootstrap-mode
 ```
 
 That writes the sentinel file and exits 0 without running anything. While the file exists,
-every run — the hourly scheduled task, a run you start by hand — is a bootstrap run. The
-file only stays if `CimianWatcher` is not running; a running service removes it within 10
-seconds, as described above. The service starts again after a reboot.
+every run — the hourly scheduled task, a run you start by hand — is a bootstrap run. A running
+`CimianWatcher` starts one within 10 seconds, and again after a reboot while the file is still
+there.
 
 To run a single session in bootstrap mode without persisting the flag:
 
@@ -71,8 +71,8 @@ managedsoftwareupdate --auto --bootstrap
 ```
 
 `-b` is the short form. This is what you want inside a provisioning script that runs the
-client itself, and the dependable choice while the watcher is running: the behaviour applies
-to that one session and nothing is left on disk for the watcher to pick up.
+client itself: the behaviour applies to that one session and nothing is left on disk for the
+watcher to pick up.
 
 Note that nothing in the installer sets bootstrap mode. A machine does not come out of an
 MSI install in bootstrap mode; your provisioning step has to ask for it.
@@ -134,13 +134,14 @@ change the run interval, and does not gate the graphical interface.
 waiting up to an hour for the scheduled task. It polls every 10 seconds for
 `.cimian.bootstrap` and `.cimian.headless`, deletes the flag it finds, and launches
 `managedsoftwareupdate --auto --show-status -vv` for the first or
-`managedsoftwareupdate --auto --show-status` for the second. Neither is a bootstrap run. Only one triggered run happens
+`managedsoftwareupdate --auto --show-status` for the second. Neither is a bootstrap run unless
+the flag was written by `--set-bootstrap-mode`. Only one triggered run happens
 at a time; if a run is already in flight the flag is left in place and re-fires on a later
 poll.
 
-Because the watcher consumes the flag, do not rely on the two together: pass `--bootstrap`
-on the sessions that need bootstrap behaviour, and use the `.cimian.headless` file only as a
-"run now" nudge for an ordinary run.
+Because the watcher consumes a flag you create by hand, use `--set-bootstrap-mode` or
+`--bootstrap` for bootstrap behaviour, and the `.cimian.headless` file only as a "run now"
+nudge for an ordinary run.
 
 The flag file may carry an `Args:` line whose remainder replaces the default arguments,
 which is how a caller supplying its own interface suppresses the status window. Only run-mode
