@@ -877,6 +877,13 @@ public class UpdateEngine : IDisposable
                             continue;
                         }
                         
+                        // The self-update runs a .pkg through sbin-installer too.
+                        if ((item.Installer.Type ?? "pkg").Equals("pkg", StringComparison.OrdinalIgnoreCase)
+                            && !_installerService.CheckPkgSignature(item.Name, localFile).Allowed)
+                        {
+                            continue;
+                        }
+
                         // Schedule the self-update for next service restart
                         var scheduled = SelfUpdateService.ScheduleSelfUpdate(
                             item.Name, 

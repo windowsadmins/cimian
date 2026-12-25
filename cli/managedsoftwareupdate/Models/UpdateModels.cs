@@ -139,6 +139,13 @@ public class CimianConfig
     [YamlMember(Alias = "PkgRequireSignature")]
     public bool PkgRequireSignature { get; set; }
 
+    /// <summary>
+    /// Who may sign a .pkg when PkgRequireSignature is on: certificate thumbprints (SHA-1 or
+    /// SHA-256) or full certificate subjects. Empty means no signer is accepted.
+    /// </summary>
+    [YamlMember(Alias = "PkgAllowedSigners")]
+    public List<string> PkgAllowedSigners { get; set; } = new();
+
     [YamlMember(Alias = "AutoRemove")]
     public bool AutoRemove { get; set; }
 
@@ -299,6 +306,12 @@ public class PkgSignatureInfo
 
     [YamlMember(Alias = "signed_hash")]
     public string? SignedHash { get; set; }
+
+    [YamlMember(Alias = "signature_algorithm")]
+    public string? SignatureAlgorithm { get; set; }
+
+    [YamlMember(Alias = "signer_certificate")]
+    public string? SignerCertificate { get; set; }
 
     [YamlMember(Alias = "certificate")]
     public PkgCertificateInfo? Certificate { get; set; }

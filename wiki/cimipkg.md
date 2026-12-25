@@ -273,6 +273,14 @@ What actually gets signed:
   `nuget sign` runs on the archive.
   **NuGet signing failures are logged as warnings and do not fail the build.**
 
+A `.pkg` built with a certificate is also signed as a package. `cimipkg` signs, with the
+certificate's private key (RSA or ECDSA), the hash of every file except the root
+`build-info.yaml` together with the whole of `build-info.yaml`, and appends a `signature:`
+block holding the signature, its algorithm and the certificate. The build fails if the
+certificate is missing or has no usable private key. The client checks this when
+[`PkgRequireSignature`](Client-Configuration) is on. The check uses the certificate's own
+dates with no countersignature, so re-sign packages before the certificate expires.
+
 `--sign-thumbprint` and `--sign-cert` override the YAML values after substitution, which is
 the usual way to keep the certificate identity out of a checked-in project.
 
