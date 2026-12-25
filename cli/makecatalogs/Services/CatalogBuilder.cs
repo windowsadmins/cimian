@@ -50,14 +50,15 @@ public class CatalogBuilder
             throw new DirectoryNotFoundException($"pkgsinfo directory not found: {pkgsInfoDir}");
         }
 
+        var templates = PkgsInfoVariables.TemplatesIn(repoPath);
         foreach (var file in EnumeratePkgsInfoFiles(pkgsInfoDir))
         {
             try
             {
                 var yaml = File.ReadAllText(file);
                 // First, because the deserializer hides the message of an undefined variable.
-                var source = ParseSource(yaml);
-                var pkgInfo = YamlUtils.Deserializer.Deserialize<PkgsInfo>(PkgsInfoVariables.CreateParser(yaml));
+                var source = ParseSource(yaml, templates);
+                var pkgInfo = YamlUtils.Deserializer.Deserialize<PkgsInfo>(PkgsInfoVariables.CreateParser(yaml, templates));
                 if (pkgInfo != null)
                 {
                     pkgInfo.FilePath = file;
@@ -75,10 +76,10 @@ public class CatalogBuilder
         return results;
     }
 
-    private static YamlMappingNode? ParseSource(string yaml)
+    private static YamlMappingNode? ParseSource(string yaml, Func<string, string?> templates)
     {
         var stream = new YamlStream();
-        stream.Load(PkgsInfoVariables.CreateParser(yaml));
+        stream.Load(PkgsInfoVariables.CreateParser(yaml, templates));
         return stream.Documents.Count > 0 ? stream.Documents[0].RootNode as YamlMappingNode : null;
     }
 

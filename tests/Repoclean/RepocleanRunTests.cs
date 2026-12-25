@@ -120,6 +120,26 @@ public class RepocleanRunTests : IDisposable
     }
 
     [Fact]
+    public async Task RemoveAuto_KeepsAPayloadWhoseLocationComesFromATemplate()
+    {
+        WritePayload("drivers/Generic-6.msi");
+        WritePayload("drivers/Stray.msi");
+        Write("templates/driver.yaml", """
+            version: "6.0"
+            catalogs: [Testing]
+            installer:
+              type: msi
+              location: drivers/${{ driver }}-6.msi
+            """);
+        Write("pkgsinfo/drivers/Driver.yaml", "template: driver\nname: Driver\nvariables:\n  driver: Generic\n");
+
+        Assert.Equal(0, await RunRepoclean("--repo-url", _repo, "--remove", "--auto"));
+
+        Assert.True(File.Exists(RepoFile("pkgs/drivers/Generic-6.msi")));
+        Assert.False(File.Exists(RepoFile("pkgs/drivers/Stray.msi")));
+    }
+
+    [Fact]
     public async Task RemoveAuto_KeepsEveryPayloadAKeptItemReferences_ByteForByte()
     {
         SeedRepository();
