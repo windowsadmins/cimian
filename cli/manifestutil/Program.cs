@@ -48,7 +48,7 @@ class Program
 
         var sectionOption = new Option<string>("--section", "-s")
         {
-            Description = "Manifest section (managed_installs, managed_uninstalls, managed_updates, optional_installs)",
+            Description = "Manifest section (managed_installs, managed_uninstalls, managed_updates, optional_installs, default_installs, featured_items)",
             DefaultValueFactory = _ => "managed_installs"
         };
 
@@ -78,6 +78,37 @@ class Program
             Description = "Print the version and exit"
         };
 
+        // The rest of Munki manifestutil's repo commands. One runs per invocation.
+        Option<string?> Text(string name, string description, params string[] aliases) =>
+            new(name, aliases) { Description = description };
+
+        var displayOption = Text("--display-manifest", "Print a manifest", "-d");
+        var expandOption = new Option<bool>("--expand-includes") { Description = "With --display-manifest, print included manifests in place" };
+        var findOption = Text("--find", "Search every manifest for text");
+        var listCatalogsOption = new Option<bool>("--list-catalogs") { Description = "List the repo's catalogs" };
+        var listItemsOption = Text("--list-catalog-items", "List the items in a catalog");
+        var copyOption = Text("--copy-manifest", "Copy a manifest to --new-name");
+        var renameOption = Text("--rename-manifest", "Rename a manifest to --new-name");
+        var newNameOption = Text("--new-name", "Name for --copy-manifest or --rename-manifest");
+        var deleteOption = Text("--delete-manifest", "Delete a manifest");
+        var addCatalogOption = Text("--add-catalog", "Catalog to add to --manifest");
+        var removeCatalogOption = Text("--remove-catalog", "Catalog to remove from --manifest");
+        var addIncludeOption = Text("--add-included-manifest", "Included manifest to add to --manifest");
+        var removeIncludeOption = Text("--remove-included-manifest", "Included manifest to remove from --manifest");
+        var moveOption = Text("--move-install-to-uninstall", "Package to move from managed_installs to managed_uninstalls in --manifest");
+
+        Option<string?>[] repoCommands =
+        [
+            displayOption, findOption, listItemsOption, copyOption, renameOption, deleteOption,
+            addCatalogOption, removeCatalogOption, addIncludeOption, removeIncludeOption, moveOption
+        ];
+
+        foreach (var option in repoCommands)
+            rootCommand.Options.Add(option);
+        rootCommand.Options.Add(expandOption);
+        rootCommand.Options.Add(listCatalogsOption);
+        rootCommand.Options.Add(newNameOption);
+
         rootCommand.Options.Add(listManifestsOption);
         rootCommand.Options.Add(newManifestOption);
         rootCommand.Options.Add(addPackageOption);
@@ -105,6 +136,44 @@ class Program
 
             try
             {
+                var given = repoCommands.Where(o => parseResult.GetValue(o) != null).Select(o => o.Name).ToList();
+                if (parseResult.GetValue(listCatalogsOption))
+                    given.Add(listCatalogsOption.Name);
+
+                if (given.Count > 0 && !showVersion)
+                {
+                    if (given.Count > 1)
+                        throw new ArgumentException($"One command at a time: {string.Join(", ", given)}");
+                    if (addPackage != null || removePackage != null || newManifest != null || listManifests
+                        || selfServiceRequest != null || selfServiceRemove != null)
+                        throw new ArgumentException($"{given[0]} cannot be combined with another command");
+
+                    var repoPath = new ManifestService().LoadConfig(configPath).RepoPath;
+                    if (string.IsNullOrEmpty(repoPath))
+                        throw new InvalidOperationException("RepoPath not configured in Config.yaml");
+
+                    var commands = new ManifestCommands(repoPath);
+                    string Value(Option<string?> option) => parseResult.GetValue(option) is { Length: > 0 } value
+                        ? value
+                        : throw new ArgumentException($"{given[0]} needs {option.Name}");
+
+                    return given[0] switch
+                    {
+                        "--display-manifest" => commands.Display(Value(displayOption), parseResult.GetValue(expandOption)),
+                        "--find" => commands.Find(Value(findOption)),
+                        "--list-catalogs" => commands.ListCatalogs(),
+                        "--list-catalog-items" => commands.ListCatalogItems(Value(listItemsOption)),
+                        "--copy-manifest" => commands.Copy(Value(copyOption), Value(newNameOption)),
+                        "--rename-manifest" => commands.Rename(Value(renameOption), Value(newNameOption)),
+                        "--delete-manifest" => commands.Delete(Value(deleteOption)),
+                        "--add-catalog" => commands.AddCatalog(Value(manifestOption), Value(addCatalogOption)),
+                        "--remove-catalog" => commands.RemoveCatalog(Value(manifestOption), Value(removeCatalogOption)),
+                        "--add-included-manifest" => commands.AddIncludedManifest(Value(manifestOption), Value(addIncludeOption)),
+                        "--remove-included-manifest" => commands.RemoveIncludedManifest(Value(manifestOption), Value(removeIncludeOption)),
+                        _ => commands.MoveInstallToUninstall(Value(manifestOption), Value(moveOption))
+                    };
+                }
+
                 exitCode = Run(
                     showVersion, listManifests, newManifest, addPackage, removePackage,
                     section, manifestName, selfServiceRequest, selfServiceRemove, configPath);
@@ -282,6 +351,14 @@ class Program
         service.SaveManifest(manifestPath, manifest);
 
         Console.WriteLine($"Added {package} to {section.ToYamlName()} in {manifestName}");
+
+        // The repo is two levels up from <repo>\manifests\<name>; a manifest in a subfolder is deeper.
+        var repoPath = new DirectoryInfo(Path.GetDirectoryName(manifestPath)!);
+        while (repoPath != null && !repoPath.Name.Equals("manifests", StringComparison.OrdinalIgnoreCase))
+            repoPath = repoPath.Parent;
+        if (repoPath?.Parent != null && new ManifestCommands(repoPath.Parent.FullName).InCatalogs(package) == false)
+            Console.WriteLine($"Warning: {package} is not in any catalog");
+
         return 0;
     }
 
