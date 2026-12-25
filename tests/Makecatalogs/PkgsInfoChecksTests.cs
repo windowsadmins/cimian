@@ -43,9 +43,16 @@ public class PkgsInfoChecksTests : IDisposable
         Assert.Contains(warnings, w => w.Contains("'on_demand'") && w.Contains("'OnDemand'"));
         Assert.Contains(warnings, w => w.Contains("'blocking_application'") && w.Contains("'blocking_applications'"));
         Assert.Contains(warnings, w => w.Contains("'installer.lcation'") && w.Contains("'location'"));
-        Assert.Contains(warnings, w => w.Contains("use args"));
         Assert.Contains(warnings, w => w.EndsWith("unknown key 'receipts'"));
-        Assert.Equal(5, warnings.Count);
+        Assert.Equal(4, warnings.Count);
+    }
+
+    [Fact]
+    public void ArgumentsBesideArgsIsReportedAsUnused()
+    {
+        var warnings = Check("name: App\nversion: '1.0'\ninstaller:\n  args: [/qn]\n  arguments: [/passive]\n");
+
+        Assert.Contains("clients use args", Assert.Single(warnings));
     }
 
     [Fact]

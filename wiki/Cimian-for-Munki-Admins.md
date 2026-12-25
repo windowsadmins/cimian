@@ -80,6 +80,9 @@ Full reference: [Manifests](Manifests).
 
 ## pkgsinfo keys that transfer
 
+Installer arguments go in `installer.args`. `installer.arguments`, which the import tools write,
+is read too when `args` is empty.
+
 These behave as you expect: `name`, `display_name`, `version`, `description`, `category`,
 `developer`, `icon_name`, `catalogs`, `requires`, `update_for`, `supported_architectures`,
 `minimum_os_version`, `maximum_os_version`, `blocking_applications`, `unattended_install`,
@@ -287,8 +290,8 @@ script contents. See [makecatalogs](makecatalogs#what-it-validates).
 `installer.hash`, the same digest the client verifies, and so reads every payload in full. It
 is off by default.
 
-**Postflight is weaker than Munki's.** It runs after check-only runs as Munki's does, but not
-after an unhandled exception, and a non-zero exit is logged as a warning and changes nothing.
+**A failed postflight changes nothing.** Postflight runs after check-only runs and after a run
+that hits an unexpected error, as Munki's does, but a non-zero exit is only logged as a warning.
 Preflight is stopped after 10 minutes and postflight after 15, so a hanging script delays a
 run rather than blocking it forever. See [Preflight And Postflight Scripts](Preflight-And-Postflight-Scripts).
 
