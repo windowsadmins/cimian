@@ -49,8 +49,8 @@ Serving is the same idea and simpler: plain HTTP or HTTPS GETs at fixed paths, n
 component. Cimian supports HTTP Basic, a bearer token, and mutual TLS, and
 `AdditionalHttpHeaders` adds fixed headers to every request, much like Munki's setting of the
 same name. It does **not** support Windows Integrated authentication or
-any storage-provider signed-URL scheme, and it rejects every URL scheme except `http` and
-`https` — there is no `file://` or UNC repo. See
+any storage-provider signed-URL scheme. A `file:///` folder on the computer itself works for
+testing, as Munki's `file://` does; there is no UNC or network-share repo. See
 [The Cimian Repository](The-Cimian-Repository) and
 [Securing The Repository](Securing-The-Repository).
 

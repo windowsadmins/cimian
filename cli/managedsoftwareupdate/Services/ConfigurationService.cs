@@ -357,10 +357,11 @@ public class ConfigurationService
         {
             errors.Add("SoftwareRepoURL is required");
         }
-        else if (!Uri.TryCreate(config.SoftwareRepoURL, UriKind.Absolute, out var uri) ||
-                 (uri.Scheme != "http" && uri.Scheme != "https"))
+        else if (FileRepoHandler.LocalFolder(config.SoftwareRepoURL) == null &&
+                 (!Uri.TryCreate(config.SoftwareRepoURL, UriKind.Absolute, out var uri) ||
+                  (uri.Scheme != "http" && uri.Scheme != "https")))
         {
-            errors.Add("SoftwareRepoURL must be a valid HTTP/HTTPS URL");
+            errors.Add("SoftwareRepoURL must be an HTTP or HTTPS URL, or a file:// folder on this computer for testing");
         }
 
         if (string.IsNullOrWhiteSpace(config.CachePath))

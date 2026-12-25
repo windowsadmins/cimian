@@ -59,7 +59,7 @@ public static class CimianHttpClientFactory
             ? new HttpsOnlyHeadersHandler(authorization, additionalHeaders, handler)
             : handler;
 
-        var client = new HttpClient(pipeline)
+        var client = new HttpClient(FileRepoHandler.Wrap(config.SoftwareRepoURL, pipeline))
         {
             Timeout = timeout ?? TimeSpan.FromSeconds(60)
         };
