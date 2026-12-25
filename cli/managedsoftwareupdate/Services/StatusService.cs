@@ -389,6 +389,31 @@ public class StatusService
         return result;
     }
 
+    /// <summary>
+    /// Whether an item nobody asked to remove is installed, for removing what requires or
+    /// updates another item. As Munki 7's evidenceThisIsInstalled, an item with nothing to
+    /// check is not installed unless Cimian recorded installing it.
+    /// </summary>
+    internal InstalledEvidence FindInstalled(CatalogItem item, string cachePath)
+    {
+        var hasCheck = !string.IsNullOrEmpty(item.UninstallcheckScript)
+            || !string.IsNullOrEmpty(item.InstallcheckScript)
+            || !string.IsNullOrEmpty(item.VersionScript)
+            || item.Installs is { Count: > 0 }
+            || !string.IsNullOrEmpty(item.Check.Registry.Name)
+            || !string.IsNullOrEmpty(item.Check.File?.Path)
+            || !string.IsNullOrEmpty(item.Check.Script)
+            || (string.Equals(item.Installer?.Type, "msi", StringComparison.OrdinalIgnoreCase)
+                && (!string.IsNullOrEmpty(item.Installer!.ProductCode) || !string.IsNullOrEmpty(item.Installer.UpgradeCode)));
+        if (!hasCheck)
+            return new InstalledEvidence(HasManagedInstallsEntry(item.Name), GetManagedInstallsVersion(item.Name));
+
+        var status = CheckUninstallStatus(item, cachePath);
+        return status.Status == "error"
+            ? new InstalledEvidence(false, Error: status.Reason)
+            : new InstalledEvidence(status.NeedsAction, status.InstalledVersion);
+    }
+
     private StatusCheckResult CheckUninstallcheckScript(CatalogItem item)
     {
         var result = new StatusCheckResult

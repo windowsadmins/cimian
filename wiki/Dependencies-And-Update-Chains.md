@@ -146,10 +146,12 @@ you wrote them in, and none at all between unrelated items.
 
 ### Removal order is the mirror image
 
-When an item is removed, any catalog item whose `requires` names it **and that is also queued for
-removal in the same run** is removed **first**, recursively. If such a dependent fails to remove,
-the parent removal is abandoned. A dependent that is not queued stays installed, so list it in
-`managed_uninstalls` too. See [Uninstalling Software](Uninstalling-Software).
+When an item is removed, every **installed** catalog item whose `requires` names it is removed
+**first**, recursively, and every installed item that is `update_for` it is removed with it, also
+before it. They do not have to be listed in any manifest. The item stays if something that
+requires it is a managed install or cannot be removed. Unlike installation, a version in a
+`requires` or `update_for` entry matters here: it has to be the version being removed. See
+[What goes with an item](Uninstalling-Software#what-goes-with-an-item).
 
 ## Cycles
 
@@ -160,7 +162,8 @@ cycle terminates rather than looping. No error is reported; the graph is simply 
 The install ordering cannot order a cycle, so it ignores the edge that closes it and returns every
 item once. The install-time walk has no visited set of its own; what stops it is that a scheduled
 item counts as a satisfied requirement, and every item in the run plus each dependency being
-installed is scheduled. Neither path reports the cycle. Do not create mutual `requires`
+installed is scheduled. Removal visits each item once, so items that require each other are each
+removed once. No path reports the cycle. Do not create mutual `requires`
 relationships.
 
 ## Worked examples
