@@ -159,7 +159,8 @@ The item is **not removed** when:
 - something installed that requires it is listed in `managed_installs`, is not removable, or
   cannot be checked;
 - a manifest could not be fetched this run, and something installed that was not itself asked to
-  be removed requires or updates it. The next run tries again;
+  be removed by `managed_uninstalls` requires or updates it. The next run tries again. A user's
+  Self Service removal waits altogether on such a run, and the request is kept;
 - something that has to go first fails to uninstall, or is deferred by an install window, a
   blocking application or an active user. It waits until that one is gone.
 

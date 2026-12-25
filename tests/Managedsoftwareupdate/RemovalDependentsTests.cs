@@ -469,4 +469,48 @@ public class RemovalDependentsTests : IDisposable
 
         Assert.Equal(new[] { "App" }, Planned());
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AfterAFailedManifestFetch_UserRemovalsWaitForTheNextRun(bool withDependent)
+    {
+        var app = Item("App");
+        var plugin = Item("Plugin");
+        plugin.Requires = new() { app.Name };
+        Catalog(app, plugin);
+        Listed(app, "uninstall", selfServe: true);
+        _toUninstall.Add(app);
+        if (withDependent)
+        {
+            Listed(plugin, "uninstall", selfServe: true);
+            _toUninstall.Add(plugin);
+        }
+        FailManifestFetch();
+
+        Plan();
+
+        Assert.Empty(_toUninstall);
+        Assert.Equal("Pending Removal", Report().Single(i => i.Name == app.Name).Status);
+        var settled = (Dictionary<string, string>)typeof(UpdateEngine)
+            .GetField("_settledSelfServeRemovals", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_engine)!;
+        Assert.Empty(settled);
+    }
+
+    [Fact]
+    public void AfterAFailedManifestFetch_AUsersRequestDoesNotLetAnAdminRemovalTakeADependent()
+    {
+        var app = Item("App");
+        var plugin = Item("Plugin");
+        plugin.Requires = new() { app.Name };
+        Catalog(app, plugin);
+        Remove(app);
+        Listed(plugin, "uninstall", selfServe: true);
+        _toUninstall.Add(plugin);
+        FailManifestFetch();
+
+        Plan();
+
+        Assert.Empty(_toUninstall);
+    }
 }

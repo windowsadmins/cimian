@@ -3562,10 +3562,33 @@ public class UpdateEngine : IDisposable
         List<CatalogItem> toUpdate,
         List<CatalogItem> toUninstall)
     {
-        var requested = toUninstall.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var entries = manifestItems
             .GroupBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        // Without every manifest, what holds an item is not known, so a user's removal waits
+        // for a run that has them all. The request stays in SelfServeManifest.yaml.
+        if (_manifestService.FetchFailed)
+        {
+            for (var i = toUninstall.Count - 1; i >= 0; i--)
+            {
+                var item = toUninstall[i];
+                if (entries.GetValueOrDefault(item.Name)?.IsSelfServeRemoval != true) continue;
+
+                const string reason = "A manifest could not be fetched; the removal is tried again on the next run";
+                LogInfo($"Deferred removal of {item.Name} v{item.Version}: {reason}");
+                _sessionLogger?.LogStatusCheck(
+                    item.Name, item.Version, "deferred",
+                    reason,
+                    Cimian.Core.Models.StatusReasonCode.RemovalBlocked,
+                    Cimian.Core.Models.DetectionMethod.None, null, true);
+                _deferredByName[item.Name] = ("uninstall", reason, Cimian.Core.Models.StatusReasonCode.RemovalBlocked);
+                toUninstall.RemoveAt(i);
+            }
+        }
+
+        // Only administrator removals are left in this list on such a run.
+        var requested = toUninstall.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         // What installs hold on to: each listed item this computer can have, with what it
         // requires and its updates (Munki's processed_installs).
