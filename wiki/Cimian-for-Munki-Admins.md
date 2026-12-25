@@ -318,9 +318,10 @@ component, large touches the whole run.
 | Duplicate check: warns about two items in one catalog that a client cannot tell apart | `cli/makecatalogs/Services/CatalogBuilder.cs` | `makecatalogs` does not check | Small |
 | [Variables](Introduction-To-pkgsinfo-Files#variables): a value used several times in a pkgsinfo is written once, and `makecatalogs` fills it in. [Shared templates](Introduction-To-pkgsinfo-Files#shared-templates) let many packages, such as one per printer, use one definition | `shared/core/Services/PkgsInfoVariables.cs` | No such key. AutoPkg recipes can fill in values before the import | Small |
 
-**Icons have no hashes.** `makecatalogs` records no `icon_hash`; the client asks the server
-whether each icon has changed instead. [iconimporter](iconimporter) writes one icon per item,
-where Munki's numbers several when a package holds several applications.
+**Icons.** `makecatalogs` records `icon_hash` as Munki's does, and a client whose copy matches
+does not ask the server about that icon. Run `makecatalogs` after changing an icon.
+[iconimporter](iconimporter) writes one icon per item, where Munki's numbers several when a
+package holds several applications.
 
 ## Porting a repo: the short version
 
