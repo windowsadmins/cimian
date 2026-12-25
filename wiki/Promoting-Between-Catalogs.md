@@ -157,9 +157,8 @@ has no property for is ignored.
 
 That failure produces no error anywhere. The pkgsinfo looks right, the catalog builds
 cleanly, and the behaviour you asked for never happens. Examples that ship today: the
-top-level `installer_type:` scalar, `identifier` and `installer.arguments` are all carried into
-the catalog, and the client never reads them. Use `installer.type`, and `installer.args` rather
-than `installer.arguments`.
+top-level `installer_type:` scalar and `identifier` are both carried into
+the catalog, and the client never reads them. Use `installer.type`.
 
 When you use a key you have not used before, verify it end to end after rebuilding:
 

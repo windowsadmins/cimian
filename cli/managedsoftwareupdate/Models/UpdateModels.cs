@@ -914,6 +914,12 @@ public class InstallerInfo
     [YamlMember(Alias = "args")]
     public List<string> Args { get; set; } = new();
 
+    /// <summary>
+    /// The same list under the name the authoring tools write. Used when args is empty.
+    /// </summary>
+    [YamlMember(Alias = "arguments")]
+    public List<string>? Arguments { get; set; }
+
     [YamlMember(Alias = "hash")]
     public string? Hash { get; set; }
 
@@ -941,7 +947,7 @@ public class InstallerInfo
     /// - Subcommand: placed first, passed through as-is (e.g., "install")
     /// - Switches: ensures / prefix (accepts both "VERYSILENT" and "/VERYSILENT")
     /// - Flags: ensures - or -- prefix (accepts both "quiet" and "--quiet")
-    /// - Args: passed through as-is
+    /// - Args: passed through as-is; arguments stands in when args is empty
     /// </summary>
     public List<string> GetAllArgs()
     {
@@ -964,7 +970,7 @@ public class InstallerInfo
         }
         
         // Args are passed through as-is
-        allArgs.AddRange(Args);
+        allArgs.AddRange(Args is { Count: > 0 } ? Args : Arguments ?? []);
         
         return allArgs;
     }
