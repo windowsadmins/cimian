@@ -295,10 +295,9 @@ Munki's display, find, copy, rename, delete, catalog, included manifest and
 move-to-uninstall commands. `conditional_items` are still edited by hand. See
 [manifestutil](manifestutil).
 
-**The proxy works differently.** Munki follows the Mac's system proxy unless
+**The proxy comes from a different place.** Both follow the system proxy unless
 `IgnoreSystemProxies` is set. Cimian reads the `HTTPS_PROXY` and `NO_PROXY` environment
-variables first, then the Windows proxy settings of the SYSTEM account, and has no key to
-ignore them. See [Client Configuration](Client-Configuration#proxy).
+variables first, then the Windows proxy settings of the SYSTEM account. See [Client Configuration](Client-Configuration#proxy).
 
 ## Worth porting back to Munki
 

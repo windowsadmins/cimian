@@ -252,4 +252,14 @@ AdditionalHttpHeaders: |
         Assert.Empty(HeaderValues(client, "X-Client-Second"));
         Assert.Contains("entry 1", _stdout.ToString());
     }
+
+    [Fact]
+    public void IgnoreSystemProxiesTurnsTheProxyOff()
+    {
+        using var usual = CimianHttpClientFactory.CreateHandler(new CimianConfig());
+        using var direct = CimianHttpClientFactory.CreateHandler(new CimianConfig { IgnoreSystemProxies = true });
+
+        Assert.True(usual.UseProxy);
+        Assert.False(direct.UseProxy);
+    }
 }

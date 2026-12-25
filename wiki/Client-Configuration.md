@@ -157,6 +157,7 @@ addition to whichever header is chosen.
 | `UseClientCertificateCNAsClientIdentifier` | bool | `false` | Use the client certificate's common name as the primary manifest name, ahead of `ClientIdentifier`. |
 | `AdditionalHttpHeaders` | list of string | none | Extra headers sent with every request, each written `Name: value`. See below. |
 | `AdditionalHttpHeadersHttpsOnly` | bool | `false` | Send the repository credential and `AdditionalHttpHeaders` only on `https` requests; a plain `http` request goes without them. |
+| `IgnoreSystemProxies` | bool | `false` | Connect straight to the repository, ignoring the proxy environment variables and the Windows proxy settings. |
 | `ClientResourceURL` | string | `{SoftwareRepoURL}/client_resources` | Where the branding `client_resources` zip is downloaded from. See [Branding Managed Software Center](client-resources-sync). |
 | `ClientResourcesFilename` | string | none | The zip to try first, ahead of the names built from the client's identity. `.zip` is added when it has no extension. |
 
@@ -185,7 +186,8 @@ Kerberos) or shared-access-signature tokens.
 
 #### Proxy
 
-There is no proxy key in `Config.yaml`. Every request uses .NET's default proxy:
+Every request uses .NET's default proxy, unless `IgnoreSystemProxies: true` is set, which
+connects straight to the repository and ignores both of these:
 
 1. The environment variables `HTTPS_PROXY`, `HTTP_PROXY` and `ALL_PROXY`, with the hosts
    that need no proxy in `NO_PROXY`, separated by commas.
