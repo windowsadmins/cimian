@@ -4083,6 +4083,7 @@ public class UpdateEngine : IDisposable
             Uninstallable = cat?.IsUninstallable() ?? false,
             RestartAction = cat?.RestartAction,
             ForceInstallAfterDate = cat?.ForceInstallAfterDate,
+            BlockingApplications = cat?.BlockingApps is { Count: > 0 } apps ? [.. apps] : null,
         };
         return item;
     }
