@@ -92,7 +92,8 @@ public class CatalogBuilderTests : IDisposable
         Assert.Contains("site_key: \"1.10\"", catalog);
         Assert.DoesNotContain("variables:", catalog);
         Assert.DoesNotContain("${{", catalog);
-        Assert.Empty(_warnings);
+        // Only the deliberately made-up key is mentioned.
+        Assert.Contains("unknown key 'site_key'", Assert.Single(_warnings));
     }
 
     [Theory]

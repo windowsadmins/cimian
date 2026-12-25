@@ -2,6 +2,7 @@
 // Watches for changes and notifies subscribers
 
 using System.IO;
+using Cimian.Core;
 using Microsoft.Extensions.Logging;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -15,7 +16,7 @@ namespace Cimian.GUI.ManagedSoftwareCenter.Services;
 /// </summary>
 public class InstallInfoService : IInstallInfoService, IDisposable
 {
-    private const string InstallInfoPath = @"C:\ProgramData\ManagedInstalls\InstallInfo.yaml";
+    private static readonly string InstallInfoPath = CimianPaths.InstallInfoYaml;
     private const string CacheDirectory = @"%LocalAppData%\Cimian\SoftwareCenter";
 
     private readonly ILogger<InstallInfoService>? _logger;

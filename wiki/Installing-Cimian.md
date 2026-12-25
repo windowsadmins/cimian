@@ -15,7 +15,6 @@ stamp, `yyyy.MM.dd.HHmm`, and the architecture follows it:
 | Windows Installer package | `CimianTools-<arch>-<yyyy.MM.dd.HHmm>.msi` |
 | NuGet package | `CimianTools-<arch>.<yy.M.d.HHmm>.nupkg` |
 | Raw binary archive | `CimianTools-<arch>-<yyyy.MM.dd.HHmm>.zip` |
-| cimipkg `.pkg` package | `CimianTools-<arch>-<yyyy.MM.dd.HHmm>.pkg` |
 
 `<arch>` is `x64` or `arm64`. The MSI is the supported way to install the client; it is
 built by `cimipkg` from the published binaries. The zip exists so repository automation
@@ -79,15 +78,10 @@ machine, starts when available, runs only when a network is available, runs on b
 restarts up to three times at 10-minute intervals, and has a four-hour execution time limit — long, because a first run on a
 fresh image can pull many gigabytes.
 
-**Not scheduled by the installer: `Cimian Watchdog`.** This task runs `managedsoftwareupdate.exe --self-check`
-every four hours with a five-minute time limit and writes
+**A second scheduled task, `Cimian Watchdog`.** It runs `managedsoftwareupdate.exe --self-check`
+as SYSTEM every four hours with a five-minute time limit and writes
 `C:\ProgramData\ManagedInstalls\cimian_selfcheck.json` so a reporting system can see
-drift. It is registered by `install-tasks.ps1`, not by the MSI's own post-install
-action. If you want it, run the shipped script from an elevated prompt:
-
-```
-& "C:\Program Files\Cimian\install-tasks.ps1"
-```
+drift. If registering it fails, installation continues with a warning.
 
 **A machine PATH entry.** `C:\Program Files\Cimian` is prepended to the system PATH, so
 the tools are on the path for new processes. Existing shells need to be restarted.

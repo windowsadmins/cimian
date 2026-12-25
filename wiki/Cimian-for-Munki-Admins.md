@@ -80,12 +80,19 @@ Full reference: [Manifests](Manifests).
 
 ## pkgsinfo keys that transfer
 
+Installer arguments go in `installer.args`. `installer.arguments`, which the import tools write,
+is read too when `args` is empty.
+
 These behave as you expect: `name`, `display_name`, `version`, `description`, `category`,
 `developer`, `icon_name`, `catalogs`, `requires`, `update_for`, `supported_architectures`,
 `minimum_os_version`, `maximum_os_version`, `blocking_applications`, `unattended_install`,
 `unattended_uninstall`, `force_install_after_date`, `precache`, `installs`,
 `preinstall_script`, `postinstall_script`, `preuninstall_script`, `postuninstall_script`,
-`installcheck_script`, `uninstallcheck_script`, `restart_action`, and `OnDemand`.
+`installcheck_script`, `uninstallcheck_script`, `restart_action`, `installed_size`, and `OnDemand`.
+
+`installed_size` is in kilobytes, as in Munki. With it, an item is deferred unless the download,
+the installed size and 100 MB are free. Without it, twice `installer.size` must be free. Cimian's
+import tools do not fill it in; add it by hand.
 
 `installcheck_script` keeps Munki's polarity: **exit 0 means the install is needed**, a
 non-zero exit means it is not. Note that this is the inverse of an Intune Win32 detection
@@ -184,8 +191,7 @@ parentheses for grouping. `LIKE` is an anchored, case-insensitive `*` and `?` wi
 `IN` takes a list such as `domain IN ["A", "B"]` or `{"A", "B"}`, a single `=` means `==`, and
 `conditional_items` nest. Several NSPredicate habits break here:
 
-- `IN` does not work on a list fact such as `catalogs`, and `ANY` accepts only `==`, `!=` and
-  `CONTAINS`.
+- `ANY` accepts only `==`, `!=` and `CONTAINS`.
 - A value containing a space, a backslash, an asterisk or other punctuation must be quoted.
   Hyphens and dots are fine after the first character.
 - Modifiers such as `[c]` and operators such as `MATCHES` or `BETWEEN` are not supported.
@@ -195,9 +201,9 @@ parentheses for grouping. `LIKE` is an anchored, case-insensitive `*` and `?` wi
 - An unknown fact name resolves to null, which compares equal to `""`. There is no
   undefined-fact error.
 
-Fact names are Cimian's own — `hostname`, `arch`, `os_version`, `os_vers_major`, `domain`,
-`machine_type`, `machine_model`, `joined_type`, `catalogs`, and a set of hardware facts.
-There is no `serial_number` fact and no `free_disk_space` fact. Admin-supplied conditions
+Fact names are Cimian's own — `hostname`, `serial_number`, `arch`, `os_version`,
+`os_vers_major`, `domain`, `machine_type`, `machine_model`, `joined_type`, `date`,
+`catalogs`, and a set of hardware facts. There is no `free_disk_space` fact. Admin-supplied conditions
 work the way Munki's do: executables in `C:\ProgramData\ManagedInstalls\conditions\` whose
 stdout lines are parsed as `key=value`, except that they are PowerShell, batch or EXE, each
 gets 30 seconds, and a non-zero exit discards all of that script's output.
@@ -270,11 +276,10 @@ unrelated MSI packaging key.)
 reported as externally managed, and no action of any kind is taken on them. See
 [Managed Profiles And Managed Apps](Managed-Profiles-And-Managed-Apps).
 
-**`makecatalogs` validates little.** It leaves out a pkgsinfo with no `name`, and warns about
-a missing `version` and about two items in one catalog that clients cannot tell apart. It does
-not check `installs` entries, architecture strings, `restart_action` spellings or version
-strings. Apart from `supersedes`, a key it does not know is copied into the catalog with no warning, so a misspelled
-key looks like any other and does nothing on the client.
+**`makecatalogs` only warns.** Like Munki's it warns about a missing installer, and it also
+warns about unknown or misspelled keys, unrecognised values and `requires` or `update_for`
+targets that do not exist. It still publishes the item. It does not check version strings or
+script contents. See [makecatalogs](makecatalogs#what-it-validates).
 
 **`makecatalogs --hash_check` is slow.** It compares each payload's SHA-256 with
 `installer.hash`, the same digest the client verifies, and so reads every payload in full. It

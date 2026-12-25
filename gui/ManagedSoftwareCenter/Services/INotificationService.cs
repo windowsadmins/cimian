@@ -20,12 +20,22 @@ public interface INotificationService
     /// <summary>
     /// Show notification for successful installation
     /// </summary>
-    void ShowInstallComplete(string itemName);
+    void ShowInstallComplete(string itemName, string displayName);
 
     /// <summary>
     /// Show notification for failed installation
     /// </summary>
-    void ShowInstallFailed(string itemName, string? errorMessage = null);
+    void ShowInstallFailed(string itemName, string displayName, string? errorMessage = null);
+
+    /// <summary>
+    /// Show notification for successful removal
+    /// </summary>
+    void ShowRemoveComplete(string displayName);
+
+    /// <summary>
+    /// Show notification for failed removal
+    /// </summary>
+    void ShowRemoveFailed(string displayName, string? errorMessage = null);
 
     /// <summary>
     /// Show notification for required restart

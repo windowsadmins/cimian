@@ -102,9 +102,10 @@ section removed, followed by a signing section.
 
 Be explicit about this when you decide whether to trust a release:
 
-- **CI never runs `build.ps1`.** No installer, package or publish tree is produced
-  or exercised on a pull request. A change that breaks packaging passes CI and is
-  discovered only when someone tags.
+- **CI never runs `build.ps1` end to end.** It checks the `.pkg` step and the install
+  scripts with their cmdlets mocked, but no installer, package or publish tree is produced
+  on a pull request. A change that breaks packaging can pass CI and be discovered only
+  when someone tags.
 - **CI never runs the smoke test.** `tests/smoke-test.ps1` validates that the built
   executables start, report a version, print help and perform basic operations.
   Nothing runs it automatically, in either workflow.

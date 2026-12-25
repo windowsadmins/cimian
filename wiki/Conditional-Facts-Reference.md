@@ -29,11 +29,12 @@ is then empty or zero.
 | `username` | string | `svc-install` | The account the client is running as, not the interactive user. |
 | `machine_type` | string | `desktop` | One of `laptop`, `desktop`, `virtual`, `server`. Virtualisation is detected from the system manufacturer and model; laptop and server from the chassis type, with the presence of a battery as a secondary laptop indicator. |
 | `machine_model` | string | `Example Corp Desktop 7090` | `Win32_ComputerSystem.Manufacturer` and `Model` joined with a space (either alone when the other is empty). On some vendors the model is a product code rather than a readable name — see `model_version`. |
+| `serial_number` | string | `ABC1234` | `Win32_BIOS.SerialNumber`, or `Win32_BaseBoard.SerialNumber` when the BIOS holds none or a placeholder; empty when neither has one. The same value the [manifest fallback](Client-Identifier-Resolution) uses. A [custom fact](#custom-facts) of the same name takes its place. |
 | `model_version` | string | `Example Mini Desktop Gen 2` | `Win32_ComputerSystemProduct.Version`. Empty on vendors that do not populate it. |
 | `joined_type` | string | `hybrid` | One of `workgroup`, `domain`, `entra`, `hybrid`, or `unknown` when collection fails. Derived from `Win32_ComputerSystem.PartOfDomain` combined with the cloud domain-join registry state. The cloud check only runs on a device that is already domain-joined, so a device that is Entra-joined only reports `workgroup`, and `entra` is not reached in practice. |
 | `battery_state` | string | `connected` | One of `connected`, `disconnected`, `unknown`, from `Win32_Battery`. |
 | `date` | string | `2026-01-15` | Today's date in `yyyy-MM-dd`, in the device's **local** time. |
-| `catalogs` | list of strings | `[Production]` | The catalog names from the client's configuration and the whole manifest tree. Use with `ANY`, or with `==`, which is a membership test against a list. `IN` does not work on a list fact. |
+| `catalogs` | list of strings | `[Production]` | The catalog names from the client's configuration and the whole manifest tree. Use with `ANY`, or with `==`, which is a membership test against a list. `IN` matches when any of the names is in the list. |
 
 ## GPU
 
@@ -95,7 +96,7 @@ lowercase with no separators, and the spelling matters — `is_enrolled` is not 
 Manifests written against other systems, and some older examples, reference names that
 have never been part of this fact map. Each resolves to nothing:
 
-`serial_number`, `device_id`, `build_number`, `enrolled_usage`, `enrolled_area`.
+`device_id`, `build_number`, `enrolled_usage`, `enrolled_area`.
 
 Use `os_build_number` for the build number. For anything site-specific, supply it as a
 custom fact.

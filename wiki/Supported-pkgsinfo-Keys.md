@@ -52,6 +52,7 @@ These gate whether an item is even considered on a given device.
 | `minimum_os_version` | string | unset | Minimum Windows version, e.g. `10.0.19045`. Gates the `install` and `update` actions. |
 | `maximum_os_version` | string | unset | Maximum Windows version. Same gating. |
 | `minimum_cimian_version` | string | unset | Minimum version of the Cimian agent itself. Same gating. |
+| `installed_size` | integer | unset | Disk space the software takes once installed, in KB as in Munki. When set, the item is deferred unless the download, this much and 100 MB are free; otherwise twice `installer.size` must be free. |
 | `installable_condition` | string | unset | A condition the computer has to meet, such as `machine_type == "laptop"`. See [Conditions on a package](Conditional-Items#conditions-on-a-package). |
 | `requires` | list of string | `[]` | Names of packages that must be installed first. Resolved into the run and installed ahead of this item. A failed dependency aborts this item. See [Dependencies And Update Chains](Dependencies-And-Update-Chains). |
 | `update_for` | list of string | `[]` | Declares this item to be an update to the named packages. When one of those packages is processed, this item is pulled in and installed after it. A failure here warns but does not fail the parent. |
@@ -68,7 +69,7 @@ The `installer:` block describes the payload and how to run it.
 | `installer.location` | string | `""` | Payload path relative to `<repo>/pkgs/`. An absolute `http://` or `https://` URL is also accepted and used as-is. |
 | `installer.type` | string | inferred | Which installation mechanism to use. Recognised: `msi`, `exe`, `msix`, `appx`, `powershell`, `ps1`, `nupkg`, `chocolatey`, `nopkg`, `script`. `nupkg` tries sbin-installer and falls back to Chocolatey; `chocolatey` goes straight to Chocolatey. **Anything unrecognised falls through to the EXE installer.** When blank, the type is inferred from the payload's file extension; with no payload at all it becomes `script`. See [Installer Types](Installer-Types). |
 | `installer.hash` | string | unset | Expected digest of the payload. The client computes **SHA-256** and refuses a download that does not match, retrying like any other download failure. |
-| `installer.size` | integer | unset | Payload size. `cimiimport` and `makepkginfo` write it in KB, while `makecatalogs` compares it with the file length in bytes and warns when they differ. Managed Software Center shows it. |
+| `installer.size` | integer | unset | Payload size in bytes. `makecatalogs` compares it with the file length and warns when they differ; older pkgsinfo written in KB get that warning. Used by the free-space check and shown by Managed Software Center. |
 | `installer.args` | list of string | `[]` | Arguments passed to the installer verbatim. This is the key you want. |
 | `installer.switches` | list of string | `[]` | Windows-style arguments; a leading `/` is added if you omit it. |
 | `installer.flags` | list of string | `[]` | Unix-style arguments; `-` is prefixed for a single character, `--` otherwise, if you omit it. |
@@ -233,7 +234,7 @@ own authoring tools. None of them change what a client does.
 | Key | What actually happens |
 |---|---|
 | `identifier` | Written by the authoring tools and carried into the catalog. The client has no such property, so it is dropped on load. Package identity is `name`, and only `name`. |
-| `installer.arguments` | Accepted by every authoring tool and by `makecatalogs`, but the client's installer model has no `arguments` property. **Your arguments are silently discarded.** Use `installer.args`. |
+| `installer.arguments` | The same list as `installer.args`, under the name the authoring tools write. Passed verbatim when `installer.args` is empty; when both are set, `args` wins. Applies to the installer only, not to `uninstaller` entries. |
 | `installer.identity_name` | Accepted at the `installer:` level and carried into the catalog, but the client reads `identity_name` only from `uninstaller[]` and `installs[]` entries. Setting it on `installer:` does nothing. |
 | `installer_type` (top-level scalar) | Written by `makepkginfo` as a top-level key. It is carried into the catalog, but the client has no such property. The real key is `installer.type`. |
 | `receipts` | Not part of the Cimian schema. It is parsed only by `repoclean`, which reads foreign Munki-shaped pkgsinfo for repo-cleanup purposes. Never read by a client. |

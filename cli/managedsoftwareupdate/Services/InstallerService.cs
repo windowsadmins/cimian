@@ -69,6 +69,48 @@ public class InstallerService
     private static readonly int[] MsiexecBackoffSeconds = { 30, 60 };
     private const int MsiInstallLogRetention = 3;
 
+    /// <summary>Installed ProductCodes sharing an UpgradeCode.</summary>
+    internal Func<string, IReadOnlyList<string>> RelatedProducts { get; init; } =
+        upgradeCode => MsiProducts.GetRelatedProducts(upgradeCode).ToList();
+
+    /// <summary>
+    /// The ProductCodes msiexec /x has to be given to remove this item. A version other than the
+    /// catalog's has another ProductCode, found through the UpgradeCode declared beside it.
+    /// </summary>
+    internal IReadOnlyList<string> MsiProductCodesToRemove(CatalogItem item, string productCode)
+    {
+        bool Matches(string? code) => string.Equals(code, productCode, StringComparison.OrdinalIgnoreCase);
+
+        var upgradeCode = item.Installs
+            .FirstOrDefault(i => i.EffectiveType() == "msi" && Matches(i.ProductCode))?.UpgradeCode;
+        if (string.IsNullOrEmpty(upgradeCode) && Matches(item.Installer?.ProductCode))
+            upgradeCode = item.Installer!.UpgradeCode;
+        if (string.IsNullOrEmpty(upgradeCode))
+            return new[] { productCode };
+
+        var installed = RelatedProducts(upgradeCode);
+        return installed.Count == 0 || installed.Contains(productCode, StringComparer.OrdinalIgnoreCase)
+            ? new[] { productCode }
+            : installed;
+    }
+
+    private async Task<(bool Success, string Output)> UninstallMsiForItemAsync(
+        CatalogItem item,
+        UninstallerInfo uninstaller,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(uninstaller.ProductCode))
+            return await UninstallMsiAsync(uninstaller, uninstaller.ProductCode, cancellationToken);
+
+        var result = (Success: false, Output: string.Empty);
+        foreach (var productCode in MsiProductCodesToRemove(item, uninstaller.ProductCode))
+        {
+            result = await UninstallMsiAsync(uninstaller, productCode, cancellationToken);
+            if (!result.Success) break;
+        }
+        return result;
+    }
+
     public InstallerService(CimianConfig config)
     {
         _config = config;
@@ -769,11 +811,11 @@ public class InstallerService
             var uninstaller = item.Uninstaller[0];
             result = uninstaller.Type.ToLowerInvariant() switch
             {
-                "msi" => await UninstallMsiAsync(uninstaller, cancellationToken),
+                "msi" => await UninstallMsiForItemAsync(item, uninstaller, cancellationToken),
                 "exe" => await UninstallExeAsync(uninstaller, cancellationToken),
                 "powershell" or "ps1" => await UninstallPowerShellAsync(uninstaller, cancellationToken),
                 "msix" or "appx" => await UninstallMsixAsync(item, uninstaller, cancellationToken),
-                _ => await UninstallMsiAsync(uninstaller, cancellationToken)
+                _ => await UninstallMsiForItemAsync(item, uninstaller, cancellationToken)
             };
         }
         else if (!string.IsNullOrWhiteSpace(item.UninstallScript))
@@ -805,7 +847,7 @@ public class InstallerService
                     Type = "msi",
                     ProductCode = msiProductCode
                 };
-                result = await UninstallMsiAsync(synthetic, cancellationToken);
+                result = await UninstallMsiForItemAsync(item, synthetic, cancellationToken);
             }
             else
             {
@@ -1637,9 +1679,10 @@ try {{
 
     private async Task<(bool Success, string Output)> UninstallMsiAsync(
         UninstallerInfo uninstaller,
+        string? productCode,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrEmpty(uninstaller.ProductCode))
+        if (string.IsNullOrEmpty(productCode))
         {
             return (false, "No product code specified for MSI uninstall");
         }
@@ -1647,7 +1690,7 @@ try {{
         var args = new List<string>
         {
             "/x",
-            uninstaller.ProductCode,
+            productCode,
             "/qn",
             "/norestart"
         };
