@@ -151,7 +151,8 @@ These also print a warning, leave the catalog as it is and do not affect the exi
 ### What is never checked
 - **Catalog names.** A `catalogs:` entry that no manifest references simply
   creates a catalog file nobody downloads.
-- **Icons, categories and script contents.** None are resolved or verified.
+- **Icons, categories and script contents.** None are verified. An icon that is in `icons/` has
+  its SHA-256 recorded as `icon_hash`.
 
 ## What it writes
 

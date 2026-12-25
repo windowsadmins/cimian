@@ -117,6 +117,13 @@ public class CimianConfig
     [YamlMember(Alias = "AdditionalHttpHeadersHttpsOnly")]
     public bool AdditionalHttpHeadersHttpsOnly { get; set; }
 
+    /// <summary>
+    /// Connect straight to the repository, ignoring the proxy environment variables and the
+    /// Windows proxy settings. Munki's key of the same name.
+    /// </summary>
+    [YamlMember(Alias = "IgnoreSystemProxies")]
+    public bool IgnoreSystemProxies { get; set; }
+
     [YamlMember(Alias = "InstallerTimeout")]
     public int InstallerTimeout { get; set; } = 900; // 15 minutes default
 
@@ -491,6 +498,10 @@ public class CatalogItem
     /// </summary>
     [YamlMember(Alias = "icon_name")]
     public string? IconName { get; set; }
+
+    /// <summary>SHA-256 of the repo's icon, recorded by makecatalogs.</summary>
+    [YamlMember(Alias = "icon_hash")]
+    public string? IconHash { get; set; }
 
     [YamlMember(Alias = "installer")]
     public InstallerInfo Installer { get; set; } = new();

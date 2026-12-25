@@ -10,8 +10,9 @@ namespace Cimian.CLI.managedsoftwareupdate.Services;
 /// Managed Software Center GUI has real tiles instead of generated solid-color
 /// fallbacks. Icons resolve as icon_name from the catalog when set, otherwise
 /// "&lt;name&gt;.png". Uses conditional requests (If-Modified-Since) so steady-state
-/// runs cost one 304 per icon; a missing repo icon (404) is silently skipped and
-/// the GUI keeps its generated fallback.
+/// runs cost one 304 per icon, or no request at all when the catalog carries an
+/// icon_hash that matches the local file; a missing repo icon (404) is silently skipped
+/// and the GUI keeps its generated fallback.
 /// </summary>
 public class IconSyncService : IDisposable
 {
@@ -29,6 +30,9 @@ public class IconSyncService : IDisposable
         _ownsHttpClient = httpClient is null;
         _httpClient = httpClient ?? CimianHttpClientFactory.CreateHttpClient(config, TimeSpan.FromSeconds(30));
     }
+
+    /// <summary>For tests: where icons are kept.</summary>
+    internal string IconsDir { get; init; } = CimianPaths.IconsDir;
 
     /// <summary>
     /// Disposes the client this service created. An injected client stays with its caller.
@@ -50,13 +54,14 @@ public class IconSyncService : IDisposable
     {
         try
         {
-            Directory.CreateDirectory(CimianPaths.IconsDir);
+            Directory.CreateDirectory(IconsDir);
 
+            // Items can share an icon file; any of them that carries a hash speaks for it.
             var iconFiles = items
-                .Select(i => ResolveIconFileName(i.Name, i.Catalog))
-                .Where(f => f != null)
-                .Select(f => f!)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(i => (File: ResolveIconFileName(i.Name, i.Catalog), Hash: i.Catalog?.IconHash))
+                .Where(i => i.File != null)
+                .GroupBy(i => i.File!, StringComparer.OrdinalIgnoreCase)
+                .Select(g => (File: g.Key, Hash: g.Select(i => i.Hash).FirstOrDefault(h => !string.IsNullOrWhiteSpace(h))))
                 .ToList();
 
             if (iconFiles.Count == 0)
@@ -67,9 +72,9 @@ public class IconSyncService : IDisposable
             await Parallel.ForEachAsync(
                 iconFiles,
                 new ParallelOptions { MaxDegreeOfParallelism = MaxParallelDownloads, CancellationToken = cancellationToken },
-                async (iconFile, ct) =>
+                async (icon, ct) =>
                 {
-                    switch (await SyncOneAsync(iconFile, ct))
+                    switch (await SyncOneAsync(icon.File, icon.Hash, ct))
                     {
                         case SyncResult.Downloaded: Interlocked.Increment(ref downloaded); break;
                         case SyncResult.Unchanged: Interlocked.Increment(ref unchanged); break;
@@ -93,42 +98,28 @@ public class IconSyncService : IDisposable
         }
     }
 
-    /// <summary>
-    /// Resolves the icon filename for an item: catalog icon_name when set,
-    /// otherwise "&lt;name&gt;.png". Rejects names that would escape the icons
-    /// directory.
-    /// </summary>
-    internal static string? ResolveIconFileName(string name, CatalogItem? catalog)
-    {
-        var fileName = !string.IsNullOrWhiteSpace(catalog?.IconName)
-            ? catalog!.IconName!.Trim()
-            : (string.IsNullOrWhiteSpace(name) ? null : name.Trim() + ".png");
-
-        if (string.IsNullOrWhiteSpace(fileName))
-            return null;
-
-        // As in Munki, an icon_name without an extension means the .png of that name.
-        if (!Path.HasExtension(fileName))
-            fileName += ".png";
-
-        // Icons live flat in the icons directory — reject separators and traversal.
-        if (fileName.Contains('/') || fileName.Contains('\\') || fileName.Contains(".."))
-            return null;
-
-        return fileName;
-    }
+    /// <summary>The file this client asks the repo for.</summary>
+    internal static string? ResolveIconFileName(string name, CatalogItem? catalog) =>
+        IconFile.Resolve(name, catalog?.IconName);
 
     private enum SyncResult { Downloaded, Unchanged, Missing, Failed }
 
-    private async Task<SyncResult> SyncOneAsync(string iconFile, CancellationToken cancellationToken)
+    private async Task<SyncResult> SyncOneAsync(string iconFile, string? expectedHash, CancellationToken cancellationToken)
     {
-        var localPath = Path.Combine(CimianPaths.IconsDir, iconFile);
+        var localPath = Path.Combine(IconsDir, iconFile);
         var url = $"{_config.SoftwareRepoURL.TrimEnd('/')}/icons/{Uri.EscapeDataString(iconFile)}";
 
         try
         {
             var request = new HttpRequestMessage(HttpMethod.Get, url);
-            if (File.Exists(localPath))
+            if (File.Exists(localPath) && !string.IsNullOrWhiteSpace(expectedHash))
+            {
+                // The catalog says what the repo holds, so a match needs no request. A
+                // mismatch is fetched whole: a replaced icon can carry an older date.
+                if (string.Equals(IconFile.Hash(localPath), expectedHash.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return SyncResult.Unchanged;
+            }
+            else if (File.Exists(localPath))
             {
                 request.Headers.IfModifiedSince = File.GetLastWriteTimeUtc(localPath);
             }
