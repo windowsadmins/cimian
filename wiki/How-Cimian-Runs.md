@@ -142,7 +142,7 @@ Every session records one run type, derived from the flags it was given:
 |---|---|---|
 | `bootstrap` | `--bootstrap`, or the presence of `.cimian.bootstrap` at the moment the client starts | Loop suppression is disabled entirely; restart and logout actions are performed rather than merely recommended. Self-clears the bootstrap flag only if every install and uninstall in the session succeeded. |
 | `auto` | `--auto` | The hourly task's mode. Restarts and logouts are performed. While a user is active, items that are not marked unattended, or whose `restart_action` would interrupt the user, are deferred. |
-| `checkonly` | `--checkonly` | Reports what would happen, writes `InstallInfo.yaml`, installs nothing. Postflight does not run. |
+| `checkonly` | `--checkonly` | Reports what would happen, writes `InstallInfo.yaml`, installs nothing. Postflight runs, as after any other run. |
 | `installonly` | `--installonly` | Recorded as the run type only. The flag does not change what the run does: status is checked and items are installed exactly as in a `manual` run. |
 | `manual` | none of the above | A plain interactive run. |
 
