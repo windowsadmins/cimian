@@ -16,7 +16,7 @@ If a pkgsinfo carries at least one `installs` entry, the client checks every ent
 - **Any single failing entry short-circuits the whole item** to needs-action. The remaining
   entries are not evidence against that.
 - If every entry passes, the item is `installed` with detection method `installs_array` and
-  a reason of the form `All N install checks passed`.
+  the reason `Installs array verification passed`.
 - Every failure names the entry by index and identity, for example
   `installs[2] msi product_code={...} upgrade_code={...}`, so a multi-entry array stays
   diagnosable in the session log and in `--loop-status`.
@@ -288,8 +288,8 @@ A missing MSIX reports `not_installed` rather than `product_code_missing`; that 
 is MSI-specific.
 
 `identity_name` is also what makes the package removable, since it is how the client
-synthesises an uninstaller. An MSIX package with no `identity_name` anywhere in its
-`installs` array cannot be uninstalled by Cimian. See
+synthesises an uninstaller. An MSIX package with no `identity_name` on either an
+`installs` entry or an `uninstaller` entry cannot be uninstalled by Cimian. See
 [Uninstalling Software](Uninstalling-Software).
 
 ```yaml

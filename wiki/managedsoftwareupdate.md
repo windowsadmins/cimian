@@ -17,6 +17,8 @@ managedsoftwareupdate [-a|--auto] [-c|--checkonly] [-i|--installonly] [-b|--boot
                       [--config <path>] [--show-config] [--show-status] [--status-port <n>]
                       [--no-preflight] [--no-postflight] [--preflight-only] [--postflight-only]
                       [--set-bootstrap-mode] [--clear-bootstrap-mode]
+                      [--set-provisioning-mode] [--clear-provisioning-mode]
+                      [--repair-permissions]
                       [--cache-status] [--validate-cache] [--clean-cache]
                       [--clear-loop <name|all>] [--loop-status]
                       [--selfupdate-status] [--check-selfupdate] [--perform-selfupdate]
@@ -35,20 +37,23 @@ and in the reports, so it is worth knowing which one you actually got.
 
 **manual** is the default when no mode flag is given. The full session runs:
 check, download, install, uninstall. Restart and logout actions are only
-*recommended*, not performed.
+*recommended*, not performed; a run started from Managed Software Center passes
+them to it, and it offers the user a button.
 
 **auto** (`-a`) is the mode the hourly scheduled task uses. It behaves like a
 manual run with two differences: items are deferred when a user is actively
 logged in and the item would disrupt them, and a restart or logout requested by
 an installed item is actually carried out — a restart runs `shutdown /r /t 300`,
-giving the user a five-minute grace period.
+giving the user a five-minute grace period, and a logout warns each active user
+session, waits five minutes and signs those users out. Disconnected sessions are
+left signed in. A restart takes precedence over a logout.
 
 **checkonly** (`-c`) stops after the decision phase. It prints the pending
 tables, writes `InstallInfo.yaml`, ends the session and returns 0. Nothing is
 downloaded or installed, and the postflight script does **not** run.
 
-**installonly** (`-i`) installs what is already pending without treating the run
-as an ordinary check cycle.
+**installonly** (`-i`) changes only the run type that is recorded. Status is checked
+and items are installed and removed as in a manual run.
 
 **bootstrap** (`-b`) is first-run provisioning mode, also entered automatically
 whenever `C:\ProgramData\ManagedInstalls\.cimian.bootstrap` exists. In bootstrap
@@ -65,15 +70,17 @@ every install and uninstall in a session succeeded.
 |---|---|---|---|---|
 | `--auto` | `-a` | — | off | Run in auto mode (see above). |
 | `--checkonly` | `-c` | — | off | Check only; do not download or install. |
-| `--installonly` | `-i` | — | off | Install pending updates without re-checking. |
+| `--installonly` | `-i` | — | off | Record the run as `installonly`. The run itself does what a manual run does. |
 | `--bootstrap` | `-b` | — | off | Run this session in bootstrap mode without writing the flag file. |
-| `--set-bootstrap-mode` | — | — | off | Write the bootstrap flag file so the next run is a bootstrap run, then exit. |
+| `--set-bootstrap-mode` | — | — | off | Write the bootstrap flag file, then exit. A running `CimianWatcher` consumes it at once; see [Bootstrapping With Cimian](Bootstrapping-With-Cimian). |
 | `--clear-bootstrap-mode` | — | — | off | Delete the bootstrap flag file, then exit. |
+| `--set-provisioning-mode` | — | — | off | Ignore `install_window` until this device converges on its final manifest (expires after 7 days), then exit. |
+| `--clear-provisioning-mode` | — | — | off | Return to normal `install_window` handling, then exit. |
 | `--manifest` | `-m` | manifest name | none | Process only the named server manifest. |
 | `--local-only-manifest` | — | file path | none | Use a local manifest file instead of the server manifest. |
 | `--item` | — | one or more item names | none | Process only the named items. Pass every name after a single flag; the flag is not repeatable. |
 | `--config` | — | file path | `C:\ProgramData\ManagedInstalls\Config.yaml` | Read configuration from a different file. |
-| `--show-config` | — | — | off | Print the configuration from the default `Config.yaml`, with any policy values under `HKLM\SOFTWARE\Policies\Cimian` applied, and exit. It ignores `--config`. |
+| `--show-config` | — | — | off | Print the configuration from the default `Config.yaml`, with the machine settings under `HKLM\SOFTWARE\Cimian\Settings` and any policy values under `HKLM\SOFTWARE\Policies\Cimian` applied, and exit. It ignores `--config`. |
 | `--show-status` | — | — | off | Report progress to a GUI status listener over loopback TCP. |
 | `--status-port` | — | port number | `19847` | Port of that listener. 19847 is [cimistatus](cimistatus); [Managed Software Center](Managed-Software-Center) passes 19848 for itself. |
 | `--no-preflight` | — | — | off | Skip the preflight script. |
@@ -90,7 +97,8 @@ every install and uninstall in a session succeeded.
 | `--perform-selfupdate` | — | — | off | Apply the staged self-update. Intended for internal use by the watcher. |
 | `--clear-selfupdate` | — | — | off | Clear the pending self-update flag, then exit. |
 | `--restart-service` | — | — | off | Stop and start the `CimianWatcher` service (30-second waits, 2-second gap), then exit. |
-| `--self-check` | — | — | off | Health check for the Watchdog scheduled task. See the exit codes below. |
+| `--self-check` | — | — | off | Check that the required binaries are installed. See the exit codes below. |
+| `--repair-permissions` | — | — | off | Reset the permissions on `ManagedInstalls`, then exit. The installer runs it. |
 | `--quiet` | `-q` | — | off | Logs as usual but prints nothing to standard output, whatever `-v` says. Errors still go to standard error. Flags that print an answer, such as `--show-config`, are not affected. |
 | `--version` | `-V` | — | off | Print the version and exit — but only when it is the sole argument. Combined with any other flag it is ignored and a normal run proceeds. |
 
@@ -118,25 +126,25 @@ the literal `--verbose`. `-vvv` and `-v -v -v` are therefore equivalent.
 | Code | Meaning |
 |---|---|
 | 0 | The session completed, or an informational flag did its job. |
-| 1 | Argument parse error; another instance is already running; not running as administrator; one or more operations failed; an unhandled exception; a `--preflight-only`, `--postflight-only`, self-update or `--restart-service` failure. |
+| 1 | Argument parse error; another instance is already running; not running as administrator; one or more operations failed; an unhandled exception; a `--preflight-only`, `--postflight-only`, self-update or `--restart-service` failure; `--repair-permissions` could not secure something; a cache command run without elevation. |
 | 2 | `--self-check` only: drift detected. One or more required binaries are missing and the drift marker was written. |
 | 3 | `--self-check` only: the drift marker could not be written, or an unexpected error occurred. |
 
 `--self-check` verifies that `managedsoftwareupdate.exe`, `cimitrigger.exe` and
 `cimiwatcher.exe` are present in `C:\Program Files\Cimian`, and writes a
 single-line JSON result to
-`C:\ProgramData\ManagedInstalls\cimian_selfcheck.json`. It is what the "Cimian
-Watchdog" scheduled task runs, so exit code 2 means "the installation is
-incomplete", not "the check failed to run" — that is code 3.
+`C:\ProgramData\ManagedInstalls\cimian_selfcheck.json`. Exit code 2 means "the
+installation is incomplete", not "the check failed to run" — that is code 3. The
+installer does not schedule this check.
 
 ## Single instance
 
 Only one `managedsoftwareupdate` may run at a time; the lock is a global mutex.
-If a second copy starts and `--checkonly` was not given, it prints
+If a second copy starts without `--checkonly`, or with `--quiet`, it prints
 `Another instance of managedsoftwareupdate is running. Exiting.` to standard
 error and returns 1.
 
-With `--checkonly` it instead prompts on standard error, reporting what the
+With `--checkonly` and without `--quiet` it instead prompts on standard error, reporting what the
 running process appears to be doing and offering `[K]` to kill the process tree
 and retry, `[W]` to wait (polling every two seconds), or `[Q]` to quit. Quit is
 the default and is also what any unrecognised answer does. Do not use
@@ -163,6 +171,8 @@ the default and is also what any unrecognised answer does. Do not use
 11. Download, then install, then uninstall.
 12. Write `InstallInfo.yaml` and the reports, run the postflight script, and end
     the session.
+13. In auto and bootstrap runs, restart or sign users out if a processed item
+    requires it.
 
 Section banners in the log mark these phases: `PREFLIGHT EXECUTION`,
 `MANIFEST RETRIEVAL`, `CATALOG LOADING`, `STATUS CHECKING`,
@@ -242,10 +252,12 @@ managedsoftwareupdate --self-check
   characters, and `-v=2` is not recognised.
 - The exit-immediately flags are evaluated before the single-instance mutex is
   taken, in a fixed order: `--show-config`, `--set-bootstrap-mode`,
-  `--clear-bootstrap-mode`, `--cache-status`, `--validate-cache`,
+  `--clear-bootstrap-mode`, `--set-provisioning-mode`,
+  `--clear-provisioning-mode`, `--cache-status`, `--validate-cache`,
   `--clean-cache`, `--clear-loop`, `--loop-status`, `--selfupdate-status`,
   `--perform-selfupdate`, `--check-selfupdate`, `--clear-selfupdate`,
-  `--restart-service`, `--self-check`, `--preflight-only`, `--postflight-only`.
+  `--restart-service`, `--self-check`, `--repair-permissions`,
+  `--preflight-only`, `--postflight-only`.
   If you combine two of them, the earlier one in that list wins and the rest are
   ignored.
 - The preflight and postflight scripts have **no timeout**. A script that hangs

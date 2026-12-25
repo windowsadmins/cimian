@@ -40,7 +40,7 @@ a misspelled key is not an error, it simply has no effect.
 | Key | Type | Default | Behaviour |
 |---|---|---|---|
 | `name` | string | `""` | Parsed but unused. Item provenance is tracked by the file name, not this field. Keep it in step with the file name for readability only. |
-| `catalogs` | list of strings | `[]` | Catalog names to search. Accumulated as a de-duplicated union across the whole manifest tree, and merged **before** the manifest's includes are walked, so a parent's catalogs are in scope for its children. If the whole tree contributes none, the client falls back to the single catalog `Production`. |
+| `catalogs` | list of strings | `[]` | Catalog names to search. Accumulated as a de-duplicated union across the whole manifest tree, and merged **before** the manifest's includes are walked, so a parent's catalogs are in scope for its children. Any `Catalogs` in the client's `Config.yaml` are part of the set too. If the set is empty, the client falls back to the single catalog `Production`. |
 | `included_manifests` | list of strings | `[]` | Other manifests to process as part of this one. See [Included manifests](#included-manifests). |
 | `managed_installs` | list of strings | `[]` | Install and keep installed. The item is re-enforced every run. |
 | `managed_uninstalls` | list of strings | `[]` | Remove, and keep removed. Only acts on items that are actually removable. |
@@ -48,7 +48,7 @@ a misspelled key is not an error, it simply has no effect.
 | `optional_installs` | list of strings | `[]` | Offer in Managed Software Center. Nothing is installed until a user asks for it. |
 | `default_installs` | list of strings | `[]` | A one-time Self Service selection, as in Munki 7. The first run that sees a name adds it to the device's self-service manifest, under both `default_installs` and `managed_installs`; later runs see it recorded there and never add it again, so a user who removes the item keeps it removed. The seeded request installs the item only when it is also offered through `optional_installs` — a name listed under `default_installs` alone is seeded but never installed. |
 | `featured_items` | list of strings | `[]` | Presentational only. Collected across the whole manifest tree, de-duplicated case-insensitively, and surfaced to Managed Software Center as the featured set. It queues nothing; an item must also appear in `optional_installs` (or another list) to be actionable. |
-| `conditional_items` | list of mappings | `[]` | Item lists that apply only when a condition matches. See [Conditional-Items](Conditional-Items). |
+| `conditional_items` | list of mappings | `[]` | Item lists that apply only when a condition matches. Entries can nest further `conditional_items`. See [Conditional-Items](Conditional-Items). |
 | `managed_profiles` | list of strings | `[]` | Recorded and reported as externally managed. **The client performs no action on these** — they are logged as skipped external items. Not available inside `conditional_items`. |
 | `managed_apps` | list of strings | `[]` | Same as `managed_profiles`: recorded, reported, never acted on. |
 
@@ -107,17 +107,17 @@ it from the shared manifest rather than trying to demote it in a child.
 
 ### Self-service can never undo an admin action
 
-A user's choices in Managed Software Center are merged last, from the device-local
+A user's choices in Managed Software Center are merged last, into the device-local
 self-service manifest. The merge respects admin intent:
 
-- A user request for an item the server does not mention adds an install.
+- A user request for an item this device is not offered through `optional_installs` is
+  ignored.
 - A user request for an item the server lists as `optional_installs` promotes that entry
   to an install in place.
 - A user request for an item the server lists in any other way — for example only under
   `managed_updates` or `default_installs` — is left alone.
-- A user request to remove an item the server lists as `optional_installs` or
-  `default_installs` flips that entry to a removal. A removal request for an item listed
-  only under `managed_updates` is left alone.
+- A user request to remove an item the server lists as `optional_installs` flips that entry
+  to a removal. A removal request for an item that is not offered that way is ignored.
 - A user request of either kind for an item whose server action mandates presence or
   absence — `install`, `uninstall`, `profile` or `app` — is ignored, and admin policy wins.
 

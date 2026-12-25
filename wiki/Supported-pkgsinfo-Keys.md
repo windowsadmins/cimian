@@ -25,9 +25,8 @@ on behaviour.
 | `variables` | mapping | unset | Values to use elsewhere in the same file as `${{ name }}`. `makecatalogs` replaces them and leaves this key out of the catalog. See [Variables](Introduction-To-pkgsinfo-Files#variables). |
 | `catalogs` | list of string | `[]` | Which catalogs `makecatalogs` publishes this item into. Used only at catalog-generation time; the client ignores it. An item with no `catalogs` still lands in the always-generated `All` catalog. |
 
-`makecatalogs` does not enforce `name` or `version`. A pkgsinfo missing either one parses and
-publishes; the failure surfaces later as an item that no manifest can match, or an item that
-never updates.
+`makecatalogs` leaves a pkgsinfo with no `name` out of every catalog and warns. One with no
+`version` is published with a warning, and clients cannot compare it with what is installed.
 
 ## Display and grouping
 
@@ -68,12 +67,12 @@ The `installer:` block describes the payload and how to run it.
 | `installer.location` | string | `""` | Payload path relative to `<repo>/pkgs/`. An absolute `http://` or `https://` URL is also accepted and used as-is. |
 | `installer.type` | string | inferred | Which installation mechanism to use. Recognised: `msi`, `exe`, `msix`, `appx`, `powershell`, `ps1`, `nupkg`, `chocolatey`, `nopkg`, `script`. `nupkg` tries sbin-installer and falls back to Chocolatey; `chocolatey` goes straight to Chocolatey. **Anything unrecognised falls through to the EXE installer.** When blank, the type is inferred from the payload's file extension; with no payload at all it becomes `script`. See [Installer Types](Installer-Types). |
 | `installer.hash` | string | unset | Expected digest of the payload. The client computes **SHA-256** and refuses a download that does not match, retrying like any other download failure. |
-| `installer.size` | integer | unset | Payload size in bytes. Used for the disk-space check before download. |
+| `installer.size` | integer | unset | Payload size. `cimiimport` and `makepkginfo` write it in KB, while `makecatalogs` compares it with the file length in bytes and warns when they differ. Managed Software Center shows it. |
 | `installer.args` | list of string | `[]` | Arguments passed to the installer verbatim. This is the key you want. |
 | `installer.switches` | list of string | `[]` | Windows-style arguments; a leading `/` is added if you omit it. |
 | `installer.flags` | list of string | `[]` | Unix-style arguments; `-` is prefixed for a single character, `--` otherwise, if you omit it. |
 | `installer.subcommand` | string | unset | Emitted before everything else on the composed command line. |
-| `installer.success_codes` | list of integer | unset | Additional process exit codes to treat as success. `0` and `3010` are always successful; MSI removal additionally accepts `1605` and `1614`. |
+| `installer.success_codes` | list of integer | unset | Additional process exit codes to treat as success. `0`, `3010` and `1641` are always successful; MSI removal additionally accepts `1605` and `1614`. |
 | `installer.product_code` | string | unset | MSI ProductCode. A legacy shape — put the identity in `installs[]` instead. For detection, only consulted when `installer.type` is `msi` and there is no `installs[]` array, script, `check` block or install receipt. Also used to remove the MSI when neither `uninstaller[]` nor an `installs[]` ProductCode exists. |
 | `installer.upgrade_code` | string | unset | MSI UpgradeCode, same legacy status. |
 | `installer.temp_dir` | string | unset | A short extraction directory, passed to sbin-installer as `--temp-dir` to avoid the Windows path-length limit. Only used on the sbin-installer path (`nupkg`, and MSIs built by `cimipkg`). |
@@ -82,11 +81,8 @@ The composed command line is `subcommand`, then normalised `switches`, then norm
 `flags`, then `args`. In practice, use `args` alone and write the arguments exactly as the
 installer expects them.
 
-There is a real inconsistency around `installer.hash` worth knowing: the authoring tools
-write SHA-256 and the client verifies SHA-256, but `makecatalogs --hash_check` computes
-**MD5** when it compares the field against the payload on disk. The result is that
-`--hash_check` reports a hash mismatch warning for every item with a hash. The warning does
-not fail the run and does not affect what clients do.
+`makecatalogs --hash_check` compares each payload's SHA-256 with `installer.hash`, the same
+digest the client verifies.
 
 ## Detection
 
@@ -177,12 +173,9 @@ Any MSI is removable with or without a declared ProductCode — removal falls ba
 the `UninstallString` out of the registry. An MSIX entry **without** `identity_name` is not
 removable, because there is nothing to synthesise an uninstaller from.
 
-`makecatalogs` does not currently carry `uninstaller[].command` into the catalog, so an `exe` or
-`powershell` uninstaller entry reaches the client without its command and fails. Until that is
-fixed, rely on registry-based removal or `uninstall_script` for those packages.
-
-`unused_software_removal_info` additionally requires `unattended_uninstall: true`. Without
-it the feature does nothing. See [Uninstalling Software](Uninstalling-Software).
+`unused_software_removal_info` additionally requires `unattended_uninstall: true` in the
+pkgsinfo and `UsageStaleUninstallEnabled: true` in the client's `Config.yaml`, plus usage data
+on the device. Without them the feature does nothing. See [Uninstalling Software](Uninstalling-Software).
 
 ## Behaviour and scheduling
 
@@ -191,7 +184,8 @@ it the feature does nothing. See [Uninstalling Software](Uninstalling-Software).
 | `blocking_applications` | list of string | `[]` | Process names. A path or `.exe` suffix is reduced to the bare file name before matching. If any is running, the item is **deferred for the whole run**, not retried later in the session. Applies to installs, updates and removals, in every run mode, regardless of whether a user is signed in. See [Blocking Applications](Blocking-Applications). |
 | `unattended_install` | bool | `false` | When `false`, the item is deferred during an `--auto` run while a user is active. Has no effect on an interactive or idle run. |
 | `unattended_uninstall` | bool | `false` | The same, for removal. Also a hard prerequisite for `unused_software_removal_info`. |
-| `restart_action` | string | unset | Recognised values, **case-sensitive**: `RequireRestart`, `RecommendRestart` (both trigger a reboot), `RequireLogout` (triggers a logout), and `RecommendLogout` (no action of its own). All four mark the item as user-interrupting, which defers it in an `--auto` run with an active user. A reboot in auto or bootstrap mode is a `shutdown /r` with a 300-second grace period. |
+| `restart_action` | string | unset | Recognised values, **case-sensitive**: `RequireRestart`, `RecommendRestart` (both trigger a reboot), `RequireLogout` (signs users out), and `RecommendLogout` (no action of its own). All four mark the item as user-interrupting, which defers it in an `--auto` run with an active user. A reboot in auto or bootstrap mode is a `shutdown /r` with a 300-second grace period, and a logout there comes after a five-minute warning. An interactive run only recommends either one. |
+| `restart_action_for_uninstall` | string | unset | The `restart_action` to apply when the item is removed. Falls back to `restart_action`. |
 | `install_window.start` | string | unset | Start of the permitted install window, e.g. `22:00`. Inclusive. |
 | `install_window.end` | string | unset | End of the window, e.g. `05:00`. Exclusive. A start later than the end means an overnight window and is supported. |
 | `install_window.weekdays` | list of string | unset | `Mon` `Tue` `Wed` `Thu` `Fri` `Sat` `Sun`, case-insensitive. For the after-midnight half of an overnight window, *yesterday's* abbreviation is the one matched. |
@@ -216,12 +210,19 @@ started with, so a switch from a provisioning manifest to the final manifest kee
 the run that installs the final manifest. A flag older than seven days is ignored and
 removed. `--clear-provisioning-mode` ends it by hand.
 
+## Munki installer keys
+
+`installer_item_location`, `installer_item_hash` and `installer_item_size` (in kilobytes) are
+read as a fallback: the client copies each one into `installer.location`, `installer.hash` or
+`installer.size` where the `installer:` block has no value. `makecatalogs` checks payloads only
+through the `installer:` block, so prefer it.
+
 ## Machine-written keys
 
 | Key | Type | What it does |
 |---|---|---|
 | `loop_fingerprint` | string | Stamped by `makecatalogs` over the entire serialised item. **Never hand-author it.** The client clears a package's install-loop suppression whenever it sees a different value, which makes any pkgsinfo edit — including a description-only edit — the fleet-wide lever for releasing a suppression. |
-| `_metadata` | mapping | A free-form trailing dictionary that authoring and promotion tooling uses for its own bookkeeping. Round-trips untouched; the client ignores it. |
+| `_metadata` | mapping | A free-form trailing dictionary that authoring and promotion tooling uses for its own bookkeeping. `makecatalogs` leaves it, like any top-level key starting with `_`, out of the catalogs. |
 
 ## Keys that are accepted but have no effect
 
@@ -233,15 +234,14 @@ own authoring tools. None of them change what a client does.
 | `identifier` | Written by the authoring tools and carried into the catalog. The client has no such property, so it is dropped on load. Package identity is `name`, and only `name`. |
 | `installer.arguments` | Accepted by every authoring tool and by `makecatalogs`, but the client's installer model has no `arguments` property. **Your arguments are silently discarded.** Use `installer.args`. |
 | `installer.identity_name` | Accepted at the `installer:` level and carried into the catalog, but the client reads `identity_name` only from `uninstaller[]` and `installs[]` entries. Setting it on `installer:` does nothing. |
-| `installer_type` (top-level scalar) | Written by `makepkginfo` as a top-level key. `makecatalogs` has no such property, so it is stripped at catalog generation and never reaches a device. The real key is `installer.type`. |
+| `installer_type` (top-level scalar) | Written by `makepkginfo` as a top-level key. It is carried into the catalog, but the client has no such property. The real key is `installer.type`. |
 | `receipts` | Not part of the Cimian schema. It is parsed only by `repoclean`, which reads foreign Munki-shaped pkgsinfo for repo-cleanup purposes. Never read by a client. |
 | `uninstall_method` | Same: a Munki key that only `repoclean` looks at. Removal mechanism is chosen from `uninstaller[]`, `uninstall_script` and `installer.type` — there is no method field. |
-| `installer_item_location` / `installer_item_hash` / `installer_item_size` | Munki keys. The client would copy them into `installer.location`, `installer.hash` and `installer.size` (size in KB) where the `installer:` block has no value, but `makecatalogs` does not carry them into the catalog, so they never arrive. Use the `installer:` keys. |
-| `uninstaller_item_location` | Same. Use `uninstaller[].location`. |
+| `uninstaller_item_location` | A Munki key that only `repoclean` looks at. Use `uninstaller[].location`. |
 | `uninstaller_path` | Was declared by `makepkginfo` and never by anything else, so setting it never did anything. It has been removed, and a regression test asserts it is not written. |
 | `supersedes` | Not a pkgsinfo key. It exists in `cimipkg`'s `build-info.yaml`, where it lists legacy MSI UpgradeCodes to remove at build time. The client has no supersession resolution of any kind. |
 | `featured` | Does not exist as a per-package key. Featuring is a manifest concern — `featured_items`. See [Featured Items](Featured-Items). |
-| `notes` | Not a pkgsinfo key. It appears only on the client-side generated `InstallInfo.yaml` state file. |
+| `notes` | For administrators' own remarks. `makecatalogs` leaves it out of the catalogs. |
 | `url` | Only exists on an internal reporting model that no client code deserialises. Use `installer.location`, which accepts an absolute URL. |
 | `installer_args` / `uninstaller_args` | Same internal model. Use `installer.args` and `uninstaller[].args`. |
 | `requires_elevation` | Same internal model. `managedsoftwareupdate` always runs elevated; there is nothing to request. |

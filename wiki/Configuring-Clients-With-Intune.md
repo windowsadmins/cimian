@@ -167,7 +167,7 @@ file and deploy it as a Win32 app.
 
 The file must use PascalCase keys. Unrecognised keys are silently discarded, so a
 casing mistake in a fleet-wide package produces no error anywhere and every
-client falls back to defaults.
+client uses the default for that setting.
 
 Author the file you want to ship:
 
@@ -233,8 +233,9 @@ on every cycle.
 ## Verifying what a client is actually using
 
 Ask the client, rather than reading the file. `--show-config` prints the values in
-force after `Config.yaml` has been read and the policy override applied, so it is
-the only reliable way to see whether policy is winning:
+force after `Config.yaml` has been read and the registry overrides applied, and
+lists which keys policy or machine settings set, so it is the reliable way to see
+whether policy is winning:
 
 ```
 managedsoftwareupdate --show-config
@@ -254,11 +255,11 @@ Get-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Cimian' -ErrorAction SilentlyCon
 ```
 
 If `--show-config` reports something you did not set, work through it in this
-order: the policy key wins over the file; a blank `CachePath`, `CatalogsPath` or
-`ManifestsPath` resets to its default; a misspelled or wrongly-cased key in the
-file is discarded silently; and an unparseable file falls back to defaults after
-printing a single line about the failure. The client's session log records that
-line — see [Logging](Logging).
+order: the policy key wins over the machine settings key, and both win over the
+file; a blank `CachePath`, `CatalogsPath` or `ManifestsPath` resets to its
+default; a `CachePath` that is not safe to use falls back to the default cache; and
+a misspelled or wrongly-cased key in the file is discarded silently. A file that
+cannot be parsed stops the run with an error instead.
 
 ## See also
 

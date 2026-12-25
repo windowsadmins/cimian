@@ -18,7 +18,9 @@ blocking_applications:
 Before any downloads begin, the client snapshots the running process list once and walks the
 install, update and removal queues. **Any item with a running blocker is removed from its queue
 for the whole run.** The check is then repeated immediately before each individual install and
-each individual removal, to catch a process the user started during the session.
+each individual removal, to catch a process the user started during the session. An install
+caught by this second check is skipped, and anything in the run that requires it is recorded as
+failed.
 
 That is the entire feature. There is no wait, no retry within the session, no countdown, no
 prompt, and no attempt to terminate the process. The item simply does not happen this run and is
@@ -66,9 +68,9 @@ The log line is:
 Deferred: ExampleVendorSuite v3.2.1 (blocking applications running: Suite.exe)
 ```
 
-and the item is recorded with reason code `blocking_apps`. In reports and in Managed Software
-Center it shows as **Pending Install**, **Pending Update** or **Pending Removal** — never as
-installed, and never as failed. A deferred item is not a failure and does not count against
+and the item's `status_check` event carries reason code `blocking_apps`. `items.json` reports it
+as `Pending` — never as installed, and never as failed. A deferred item is not a failure and does
+not count against
 [install-loop prevention](Install-Loop-Prevention).
 
 This differs from Munki, which can present a "quit these applications" dialog and give the user a
@@ -136,7 +138,9 @@ Get-Process | Select-Object -ExpandProperty ProcessName | Sort-Object -Unique
 ```
 
 The values in that list are exactly what Cimian compares against, so an entry in
-`blocking_applications` must reduce to one of them. Add `.exe` or not — it makes no difference.
+`blocking_applications` must reduce to one of them. Add `.exe` or not — it makes no difference,
+unless the process name itself contains a dot, in which case include `.exe` so that only the
+extension is stripped.
 
 To confirm the deferral is what is holding an item back, look in the session log of a run that
 would have installed it for the `Deferred: ... (blocking applications running: ...)` line shown

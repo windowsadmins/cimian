@@ -31,7 +31,8 @@ once before your first import:
 cimiimport --config
 ```
 
-It asks for the repo path (required), a cloud provider, a default catalog, a default
+It asks for the repo path (required), a cloud provider (and a bucket unless the provider is
+`none`), a default catalog, a default
 architecture, and whether to open the pkgsinfo in an editor after import. `--config-auto`
 writes the same file from defaults with no prompts. If you pass both, `--config` wins.
 
@@ -47,14 +48,17 @@ whole toolchain at the repository.
 
 ## What it does, end to end
 
-1. Loads the configuration, applying `--arch` and `--repo_path` overrides.
+1. Loads the configuration, applying the `--repo_path` override, with `--arch` replacing the
+   configured default architecture.
 2. If the repo path is inside a git working tree, prints `Git repository detected, pulling
    latest changes...` and runs `git pull` with interactive credential prompts disabled and
    a 120-second timeout. A failed or timed-out pull is a warning; the import continues.
 3. Extracts metadata from the installer (see below).
 4. Runs `makecatalogs` silently, then looks in `catalogs\All.yaml` for an existing item with
    the same name. If one exists, it offers to use it as a template, which pre-fills the
-   metadata fields and carries over keys such as `requires`, `update_for` and
+   metadata fields (name, developer, description with the old version number replaced,
+   category, architectures, catalogs and the unattended flags), the folder in the repo, the
+   existing item's scripts, and keys such as `requires`, `update_for` and
    `blocking_applications` that cannot be derived from an installer.
 5. Prompts you through the metadata fields.
 6. Reads any script files given on the command line into the pkgsinfo.
@@ -83,14 +87,14 @@ Then the metadata fields, each rendered as `<Label> [<default>]: `:
 
 | Prompt | Default |
 |---|---|
-| `Name [<default>]: ` | the extracted identifier, or the literal `package` when nothing was extracted |
+| `Name [<default>]: ` | the extracted identifier, or the filename stem when nothing was extracted |
 | `Version [<default>]: ` | the extracted version, or `1.0.0` |
 | `Developer [<default>]: ` | extracted, often empty |
 | `Description [<default>]: ` | extracted, often empty |
 | `Category [<default>]: ` | empty unless it came from a template — nothing is ever extracted from an installer |
-| `Architecture(s) [<default>]: ` | the architectures detected from the filename, else the configured default (`x64,arm64`) |
+| `Architecture(s) [<default>]: ` | the architecture in the filename, else the one in the package metadata (MSIX manifest or cimipkg `build-info.yaml`), else the configured default (`x64,arm64`) |
 | `Catalogs [<default>]: ` | the template's catalogs, else the configured default catalog (`Development`) |
-| `Location in repo [<default>]: ` | the computed subdirectory, else `\mgmt` |
+| `Location in repo [<default>]: ` | the template item's folder, else `\mgmt` |
 
 The architecture answer is split on commas, semicolons, spaces or tabs and lower-cased; the
 first entry becomes the item's primary architecture and the whole list becomes
@@ -153,7 +157,7 @@ cimiimport C:\Downloads\ExampleApp-2026.09.03.msi --emit-installs
 | `<installerPath>` | — | path | The installer to import. Prompted for if omitted. |
 | `--installs-array` | `-i` | path, repeatable | Add an explicit path to the `installs` array. Replaces the automatic entry for the installer type; see below. |
 | `--repo_path` | — | path | Override the configured repo path for this run. |
-| `--arch` | — | list | Override the architectures, e.g. `x64,arm64`. |
+| `--arch` | — | list | Replace the configured default architectures for this run, e.g. `x64,arm64`. An architecture found in the filename or package metadata still wins. |
 | `--uninstaller` | — | path | Import an uninstaller alongside the installer. |
 | `--minimum_os_version` | — | version | e.g. `10.0.19041`. |
 | `--maximum_os_version` | — | version | e.g. `11.0.22000`. |
@@ -175,20 +179,23 @@ cimiimport C:\Downloads\ExampleApp-2026.09.03.msi --emit-installs
 The hyphenation is inconsistent and is not a typo in this page: script options use hyphens
 (`--preinstall-script`), while version options and `--repo_path` use underscores.
 
-`--extract-icon` supports `.exe`, `.msi`, `.msix` and `.appx`, and produces a 256×256 PNG at
+`--extract-icon` supports `.exe`, `.msi`, `.msix`, `.appx` and `.nupkg`, and produces a 256×256 PNG at
 `<repo>\icons\<name>.png`, recorded as `icon_name`. Other extensions yield nothing, and a
 failure is a warning that does not abort the import. See
 [Product Icons And Screenshots](Product-Icons-And-Screenshots).
 
-Exit codes are `0` on success **and on a user cancel**, and `1` when no installer path is
-given at the prompt, or on any exception during import. A path that does not exist prints
-`[ERROR] Package '<path>' does not exist` but still exits `0`, the same as a cancel.
+Exit codes are `0` on success **and on a user cancel**, and `1` on failure: no installer path
+given at the prompt, a missing installer, script file or `--uninstaller` file, a repo path
+that is empty or does not exist, any exception during import, or a `makecatalogs` run that
+fails after the item has been imported.
 
 ## Metadata extracted per installer type
 
 Before anything else, `cimiimport` looks for an architecture token in the filename —
 `arm64`/`aarch64`, `x64`/`amd64`/`x86_64`/`x86-64`, or `x86`/`win32`/`i386`/`i686` — and if
-it finds one, that wins over every other source. Otherwise it uses the configured default.
+it finds one, that wins over every other source. Otherwise it uses the architecture in the
+package metadata (an MSIX manifest or a cimipkg `build-info.yaml`), and failing that the
+configured default.
 
 | Type | Extracted | From |
 |---|---|---|
@@ -243,8 +250,8 @@ default to `true`.
    entries described above are appended after it.
 6. Anything else: an empty array, and the `installs` key is omitted entirely.
 
-`key_path` is written into the pkgsinfo, but [makecatalogs](makecatalogs) does not carry it
-into the catalogs today, so clients do not receive it.
+An MSIX or APPX import with no `--uninstaller` also gets an `uninstaller` entry of
+`type: msix` carrying the same `identity_name`.
 
 An empty `installs` array is a real outcome, not a failure. It means Cimian falls back to its
 receipt for detection, which for an installer-type wrapper means the wrapper's presence
@@ -276,7 +283,7 @@ no rename.
 Both the installer copy and the pkgsinfo write **overwrite silently**. Importing the same
 name, architecture and version twice replaces what was there, with no prompt and no version
 check. An existing pkgsinfo's `_metadata:` block is preserved across the rewrite; everything
-else is regenerated.
+else is regenerated. A new pkgsinfo gets `created_by` and `creation_date` in `_metadata:`.
 
 ## What it does not do
 
@@ -311,7 +318,7 @@ Import an MSI interactively:
 cimiimport C:\Downloads\ExampleApp-2026.09.03.msi
 ```
 
-Import an EXE with an explicit architecture and repo, overriding the guessed installs array:
+Import an EXE with a default architecture and an explicit repo, overriding the guessed installs array:
 
 ```
 cimiimport C:\Downloads\ExampleAppSetup.exe --arch x64 --repo_path C:\CimianRepo -i "C:\Program Files\Example App\ExampleApp.exe"

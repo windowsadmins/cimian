@@ -15,20 +15,25 @@ hard-coded, so a relocated `ProgramData` moves the file with it.
 You can point `managedsoftwareupdate` at a different file for a single run:
 
 ```
-managedsoftwareupdate --config C:\Temp\test-config.yaml --checkonly
+managedsoftwareupdate --config C:\Temp\test-config.yaml --checkonly --no-preflight
 ```
 
-The alternate file applies only to that invocation. `--show-config`,
-`--cache-status` and `--validate-cache` always read the default file, whatever
+The alternate file applies only to that invocation. A normal run re-reads the
+default file after the preflight step, which replaces the alternate one, so add
+`--no-preflight` when you use `--config`. `--show-config`, `--cache-status`,
+`--validate-cache` and `--clean-cache` always read the default file, whatever
 `--config` says. Of the other tools, only `manifestutil` takes `--config`, and it
 reads nothing from the file but `RepoPath`.
 
-If the file does not exist, the client runs with built-in defaults and says
-nothing. If the file exists but cannot be parsed, the client prints
-`Failed to load configuration from <path>` and then runs with built-in
-defaults — a broken file does not stop the run, so a typo can silently send a
-client to the wrong repository. The exception is a `RepoFormat` other than `yaml` or
-`plist`, which stops the run with an error.
+The client does not fall back to built-in defaults for this file. If it is
+missing, a run goes on only when [policy or machine settings](#precedence-policy-and-machine-settings)
+supply `SoftwareRepoURL`. If it cannot be read or parsed, or someone other than
+SYSTEM or an administrator could have changed it, the run stops with an error. So
+does a `RepoFormat` other than `yaml` or `plist`.
+
+The installer and every run restrict `Config.yaml` to SYSTEM and administrators,
+because it can hold repository credentials. `--show-config` and the repository
+tools need an elevated prompt to read it.
 
 ## Format
 
@@ -110,6 +115,7 @@ configurable from this file. See [Logging](Logging).
 | `SbinInstallerPath` | string | none | Explicit path to the sbin installer executable. When unset, Cimian looks in `C:\Program Files\sbin\installer.exe` and then `C:\Program Files (x86)\sbin\installer.exe`. This key is not consulted by the self-update path, which always uses the first of those two literal paths. |
 | `SbinInstallerTargetRoot` | string | `/` | Value passed to the sbin installer's `--target` argument. |
 | `ForceChocolatey` | bool | `false` | Never use the sbin installer. A `.nupkg` goes straight to Chocolatey, and a `cimipkg`-built MSI goes to `msiexec`. |
+| `PkgRequireSignature` | bool | `false` | Fail a `.pkg` install whose package signature does not verify. An unsigned package still installs. |
 
 A `.nupkg` payload is installed with the sbin installer when it is present and
 working, and with Chocolatey (`%ProgramData%\chocolatey\bin\choco.exe`) only if the
@@ -320,8 +326,7 @@ not fully control.
 
 ## Keys that exist but do nothing
 
-These keys deserialise without error and are reported by `--show-config`, but
-nothing in the client acts on them.
+These keys deserialise without error, but nothing in the client acts on them.
 
 | Key | Reality |
 |---|---|
@@ -330,17 +335,10 @@ nothing in the client acts on them.
 | `PreferSbinInstaller` | Not consulted anywhere. The sbin installer is always tried first for a `.nupkg`; `ForceChocolatey` is the only switch. |
 | `LogLevel`, `Verbose`, `Debug` | Written by the `-v` flags and reported, but not read to gate any output. |
 
-Two other artefacts look like configuration and are not. A snake_case sample
-config in the source tree's MSI build directory is not shipped, not referenced,
-and uses key names that no version of the client reads. A second configuration
-model in the source with snake_case keys such as `catalog_url`,
-`max_concurrent_downloads` and `proxy` is not instantiated by anything. Neither
-describes a real setting.
-
 ## Verifying what a client is using
 
 `--show-config` prints the effective values after the file has been read and
-policy applied:
+machine settings and policy applied:
 
 ```
 managedsoftwareupdate --show-config

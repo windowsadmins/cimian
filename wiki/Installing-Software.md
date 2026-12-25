@@ -116,7 +116,7 @@ a detection that never matches makes the item reinstall on every run. Read
 before you accept an auto-generated array for anything non-trivial.
 
 **`unattended_install`.** It defaults to `false`, and a `false` item is deferred during an
-`--auto` run while a user is signed in — which is when nearly all fleet runs happen. Unless the
+`--auto` run while a user is active. Unless the
 installer genuinely needs an interactive desktop, set it to `true`. The same applies to
 `unattended_uninstall` for removals.
 
@@ -195,10 +195,9 @@ managed_installs:
 manifestutil --manifest WORKSTATION-01 --add-pkg ExampleApp --section managed_installs
 ```
 
-`manifestutil` understands only a subset of the manifest keys — it knows nothing of
-`conditional_items`, `featured_items`, `default_installs`, `managed_profiles` or
-`managed_apps` — and drops the rest when it rewrites the file. On a manifest that uses any of
-those, edit by hand.
+`manifestutil` edits only the four package lists. It keeps `conditional_items`,
+`featured_items`, `default_installs`, `managed_profiles` and `managed_apps` when it saves the
+file, but you edit those by hand.
 
 Publish the changed manifest. [Manifests](Manifests) covers the include tree, action precedence
 and the layout to grow into before your manifests multiply.
@@ -317,16 +316,14 @@ conditional_items:
       - ExampleApp
 ```
 
-Anything on the right-hand side that contains a space, a dot, a hyphen or a backslash must be
-quoted, or the tokenizer splits it and only the first fragment is compared. A condition that
-fails to parse never matches and never fails the run, so a malformed condition looks exactly
-like a machine that does not qualify.
+Quote any value that contains a space, a backslash or an asterisk. A condition that fails to
+parse never matches and never fails the run; the client prints a warning, and the machine is
+otherwise treated as one that does not qualify.
 
 The complete grammar, the operator list with its real behaviour, and the available facts are on
 [Conditional Items](Conditional-Items) and
-[Conditional Facts Reference](Conditional-Facts-Reference). Two limitations to know before you
-lean on this: `IN` with a bracketed list silently matches only the first element, and nested
-`conditional_items` are dropped without warning.
+[Conditional Facts Reference](Conditional-Facts-Reference). `IN` takes a bracketed list, and
+`conditional_items` can be nested inside one another.
 
 The alternative to a conditional is a separate manifest included by the machines that need it,
 which is easier to read once the rules get complicated. [Manifests](Manifests) compares the two.

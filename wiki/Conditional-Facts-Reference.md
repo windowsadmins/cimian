@@ -9,7 +9,8 @@ Built-in fact names are case-insensitive. Custom fact names (see below) are stor
 
 Facts are collected once per run, immediately before conditions are evaluated. If
 collection fails, the run continues against a minimal set — `hostname`, `arch`,
-`os_version`, `os_vers_major`, `os_vers_minor`, `os_build_number`, `catalogs`, plus
+`os_version`, `os_vers_major`, `os_vers_minor`, `os_build_number`, `operatingsystem`,
+`operatingsystemversion`, `catalogs`, plus
 `machine_type` fixed at `desktop` and `machine_model` fixed at `Unknown`. Every other fact
 is then empty or zero.
 
@@ -32,7 +33,7 @@ is then empty or zero.
 | `joined_type` | string | `hybrid` | One of `workgroup`, `domain`, `entra`, `hybrid`, or `unknown` when collection fails. Derived from `Win32_ComputerSystem.PartOfDomain` combined with the cloud domain-join registry state. The cloud check only runs on a device that is already domain-joined, so a device that is Entra-joined only reports `workgroup`, and `entra` is not reached in practice. |
 | `battery_state` | string | `connected` | One of `connected`, `disconnected`, `unknown`, from `Win32_Battery`. |
 | `date` | string | `2026-01-15` | Today's date in `yyyy-MM-dd`, in the device's **local** time. |
-| `catalogs` | list of strings | `[Production]` | The catalog names contributed by the whole manifest tree. Use with `ANY`, or with `==`, which is a membership test against a list. |
+| `catalogs` | list of strings | `[Production]` | The catalog names from the client's configuration and the whole manifest tree. Use with `ANY`, or with `==`, which is a membership test against a list. `IN` does not work on a list fact. |
 
 ## GPU
 
@@ -106,7 +107,8 @@ configuration.
 
 The first time a condition is evaluated in a run, the client scans `%ProgramData%\ManagedInstalls\conditions\` — the
 directory only, not subdirectories — and runs every `.ps1`, `.bat`, `.cmd` and `.exe` it
-finds, in file-name order. Each script's standard output is read as `key=value` lines:
+finds, in file-name order. A script that anyone other than SYSTEM or Administrators could have
+written is skipped with a warning, and one that cannot be read stops the run. Each script's standard output is read as `key=value` lines:
 the text before the first `=` becomes the fact name, lowercased and trimmed, and the rest
 of the line becomes its value, trimmed. Values are always strings, so a numeric comparison
 against a custom fact works only when the text parses as a number.

@@ -23,8 +23,8 @@ Three commands answer most of "is this machine even managed":
 Get-Content "$env:ProgramData\ManagedInstalls\reports\run.log" -Tail 60
 ```
 
-`--show-config` prints the repository URL, client identifier, catalog list, cache
-location and cache state actually in effect — including any values applied by policy,
+`--show-config` prints the repository URL, client identifier, catalog list and cache
+location actually in effect — including any values applied by policy,
 which override the configuration file. If those are wrong, stop here and fix them; see
 [Client-Configuration](Client-Configuration).
 
@@ -51,8 +51,8 @@ Get-ScheduledTask -TaskName "Cimian Managed Software Update Hourly" | Get-Schedu
 ```
 
 A `LastTaskResult` that is not 0, or a `LastRunTime` far in the past, points at the
-task rather than at Cimian. A missing task means the client was installed without its
-tasks, or something removed them; reinstalling the client re-registers them. The task
+task rather than at Cimian. A missing task means the client was installed without it,
+or something removed it; reinstalling the client registers it again. The task
 requires a network connection to start, so a machine that is offline at every trigger
 never runs.
 
@@ -71,7 +71,8 @@ A stopped or failed service means on-demand triggers do not work, but it does no
 itself stop the hourly task.
 
 **Check for a stuck instance.** Only one `managedsoftwareupdate` may run at a time; a
-second one exits immediately.
+second one exits immediately, except that a `--checkonly` run asks whether to stop the
+first, wait for it or quit.
 
 ```powershell
 Get-Process managedsoftwareupdate -ErrorAction SilentlyContinue
@@ -89,7 +90,8 @@ works:
 & "$env:ProgramFiles\Cimian\managedsoftwareupdate.exe" --checkonly -vv
 ```
 
-This changes nothing on the machine and writes a session of its own.
+This installs and removes nothing, though the preflight script still runs, and it writes a
+session of its own.
 
 ### Runs start and never finish
 
@@ -133,11 +135,9 @@ item that no loaded catalog offers, and the item is then simply absent.
 Get-ChildItem "$env:ProgramData\ManagedInstalls\catalogs"
 ```
 
-If a catalog file is missing or stale, the client fell back to a cached copy after a
-download failure — which is deliberate, so that a repository outage does not
-unmanage the fleet, but it does mean you may be looking at yesterday's catalog. A
-catalog that was never regenerated after a pkgsinfo was added will not contain the
-item at all.
+Each run empties this directory before downloading, so a missing catalog file means the
+last run could not download it; the run log names the URL and the error. A catalog that
+was never regenerated after a pkgsinfo was added will not contain the item at all.
 
 Note that catalog precedence is highest version wins, not list order. Listing a catalog
 first does not pin an older version.
@@ -206,13 +206,14 @@ See [Install-Loop-Prevention](Install-Loop-Prevention) and
 
 ## An item reports Installed but is not present
 
-**Check what verified it.** Read the item's `detection_method` and
-`status_reason_code`.
+**Check what verified it.** Read the `detection_method` and `status_reason_code` on the
+item's `status_check` events. Set the date and time in the path to those of the run.
 
 ```powershell
-Get-Content "$env:ProgramData\ManagedInstalls\reports\items.json" | ConvertFrom-Json |
-  Where-Object item_name -eq "Example App" |
-  Select-Object current_status, installed_version, detection_method, status_reason_code, status_reason
+Get-Content "$env:ProgramData\ManagedInstalls\logs\2026-03-04\1415\events.jsonl" |
+  ConvertFrom-Json |
+  Where-Object { $_.package_name -eq "Example App" -and $_.event_type -eq "status_check" } |
+  Select-Object timestamp, status, detection_method, status_reason_code, status_reason
 ```
 
 `status_reason_code: no_checks` is the answer most of the time. An item whose installer
@@ -361,13 +362,13 @@ run re-detects the package. To clear it by hand:
 & "$env:ProgramFiles\Cimian\managedsoftwareupdate.exe" --clear-selfupdate
 ```
 
-To restart the watcher without performing an install:
+To restart the watcher, which applies any staged update as it starts:
 
 ```powershell
 & "$env:ProgramFiles\Cimian\managedsoftwareupdate.exe" --restart-service
 ```
 
-Only MSI and `.nupkg` payloads can update the client. Anything else is refused.
+Only MSI, `.nupkg` and legacy `.pkg` payloads can update the client. Anything else is refused.
 
 See [Updating-Cimian](Updating-Cimian).
 
@@ -385,8 +386,8 @@ is about how it gets those rights.
 
 ### Prefer the service path over interactive elevation
 
-Cimian's normal execution paths already run as SYSTEM: the hourly scheduled task, the
-watchdog task, and the `CimianWatcher` service. None of them prompts, and none of them
+Cimian's normal execution paths already run as SYSTEM: the hourly scheduled task and the
+`CimianWatcher` service. None of them prompts, and none of them
 depends on how the machine is joined. Anything that has to elevate a user's session is
 the fragile path.
 

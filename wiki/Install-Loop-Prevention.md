@@ -121,12 +121,12 @@ Immediately after a successful install — and only when the post-install work r
 | Probe result | What happens |
 |---|---|
 | No action needed | The package converged. Nothing is recorded. |
-| Still needs action, and the item declares a restart or logout action | The package is assumed to be waiting for the restart. A pending-restart note is recorded and the reinstall is deferred rather than counted as a loop. |
+| Still needs action, and `restart_action` is `RequireRestart`, `RecommendRestart` or `RequireLogout` | The package is assumed to be waiting for the restart. A pending-restart note is recorded and the reinstall is deferred rather than counted as a loop. |
 | Still needs action, no restart expected | A loop is declared immediately and a suppression window of `LoopReprobeHours` (default 24) opens, with the reason that the install-check still reported action needed immediately after a successful install. |
 
 This is why a badly-written pkgsinfo is usually caught on its **first** install rather than
-three or more sessions later. On-demand items are exempt from the probe entirely; by design
-they never converge.
+three or more sessions later. `OnDemand` and `recurring` items are exempt from the probe
+entirely; by design they need not converge.
 
 The pending-restart note clears when the catalog fingerprint changes, when the machine boots,
 or when it ages past `LoopMaxTime` days.
@@ -148,7 +148,7 @@ A suppression produces two messages on the same item, one saying what the loop i
 saying what the package's own checks keep finding:
 
 ```
-Looping install detected: ExampleApp v4.2.1.0 — 3 installs within 2 hours; paused for 12h 59m
+Looping install detected: ExampleApp v4.2.1.0 — 3 installs within 2 hours; paused for 12h 0m
 Needs install because installs[0] file C:\Program Files\Example App\ExampleApp.exe: file version 4.1.0.0 is older than the catalog's 4.2.1.0 [version_outdated, unchanged over all 3 attempts]
 ```
 
@@ -180,7 +180,7 @@ subsystems can add their own sections later; LoopGuard owns the `loop_guard` key
 `attempts` is the source of truth: one entry per counted install inside the 24-hour window,
 with its time, version and session. `attempt_count`, `session_count`, `version_attempts`,
 `recent_timestamps` and `processed_sessions` are derived from it every time state is loaded
-or evaluated.
+or evaluated. The `attempts` array in this example is shortened to two entries.
 
 ```json
 {
@@ -195,7 +195,7 @@ or evaluated.
         "last_attempt": "2026-09-03T04:00:00Z",
         "last_version": "4.2.1.0",
         "catalog_fingerprint": "a1b2c3d4e5f67890",
-        "last_success": "2026-09-03T04:00:12Z",
+        "last_success": true,
         "suppressed_until": "2026-09-10T04:00:00Z",
         "suppression_reason": "installed 8 times across 6 sessions",
         "version_attempts": { "4.2.1.0": 8 },
@@ -235,7 +235,7 @@ C:\ProgramData\ManagedInstalls\reports\loop_suppressed.json
 
 Written every run, as an empty array when nothing is suppressed. Each entry carries the
 package name and version, the reason, the time the window closes, the trigger and its summary,
-and a literal `ClearCommand` of `managedsoftwareupdate --clear-loop <name>`.
+and a `clear_command` of `managedsoftwareupdate --clear-loop <name>`.
 
 ### Where history comes from
 
@@ -261,9 +261,9 @@ side to err on.
 
 Catalogs written by a `makecatalogs` that predates the stamp carry no `loop_fingerprint`. The
 client then falls back to hashing the install-behaviour fields it can read locally. That
-fallback does not cover product and upgrade codes, installer switches, or blocking
-applications, so a fix limited to those fields will not clear suppression until the catalog
-carries a stamp.
+fallback does not cover upgrade codes, `version_script`, `blocking_applications` or
+`installer_timeout`, so a fix limited to those fields will not clear suppression until the
+catalog carries a stamp.
 
 **The running client version.** The version of the client binary is folded into the
 fingerprint. A client update is itself sometimes the fix — a detection bug corrected in the
@@ -328,7 +328,8 @@ off. Because no state accumulates while disabled, re-enabling later does not ins
 suppress packages based on attempts logged during the disabled window. Loop warnings in
 `items.json` are produced by a separate reporting path and are not affected by this setting.
 
-Confirm the effective values:
+Confirm whether it is enabled; `--show-config` prints `LoopGuardEnabled` but not the other
+two keys:
 
 ```powershell
 managedsoftwareupdate --show-config
@@ -356,14 +357,14 @@ ExampleApp:
   Versions attempted: 4.2.1.0 (8x)
   Needs install because installs[0] file C:\Program Files\Example App\ExampleApp.exe: file version 4.1.0.0 is older than the catalog's 4.2.1.0 [version_outdated, unchanged over all 8 attempts]
   Trigger last seen: 2026-09-03 04:00
-  Cache: HIT — C:\ProgramData\ManagedInstalls\Cache\ExampleApp-4.2.1.0.exe
-  Diagnosis: Loop is install/status-check issue, not download (cached installer exists)
+  Cache: MISS — package not cached
   Suppressed until: 2026-09-10 04:00
   Reason: installed 8 times across 6 sessions
 ```
 
-The cache line is a triage shortcut. A cache hit means the payload is on disk, so the loop is
-in the install or the status check rather than in downloading.
+Do not read `Cache: MISS` as proof that the payload was never downloaded. That line looks for
+a folder or file named after the item, while downloads are cached by category and installer
+file name.
 
 Clear one package:
 

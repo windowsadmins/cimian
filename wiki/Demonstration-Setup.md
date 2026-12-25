@@ -7,7 +7,7 @@ removed again. Everything is created under `C:\CimianRepo` and `C:\CimianDemo`, 
 final section deletes all of it.
 
 Use a machine you do not mind changing. The demonstration installs the Cimian client, which
-registers a Windows service and two scheduled tasks, and it installs a package into
+registers a Windows service and a scheduled task, and it installs a package into
 `C:\Program Files`.
 
 ## What you need
@@ -15,7 +15,7 @@ registers a Windows service and two scheduled tasks, and it installs a package i
 - Windows 10 1809 or later, x64 or arm64, with local administrator rights.
 - A Cimian release MSI for the machine's architecture, from
   <https://github.com/windowsadmins/cimian/releases>. The file is named
-  `Cimian-<yyyy.MM.dd.HHmm>-x64.msi` or `...-arm64.msi`. Releases are unsigned.
+  `CimianTools-x64-<yyyy.MM.dd.HHmm>.msi` or `CimianTools-arm64-<yyyy.MM.dd.HHmm>.msi`. Releases are unsigned.
 - Two elevated PowerShell windows. One will be occupied by the web server.
 
 No .NET runtime is required; every Cimian binary is self-contained.
@@ -25,7 +25,7 @@ No .NET runtime is required; every Cimian binary is self-contained.
 From an elevated PowerShell window, in the directory holding the downloaded MSI:
 
 ```powershell
-$msi = (Get-ChildItem .\Cimian-*-x64.msi | Sort-Object Name -Descending | Select-Object -First 1).FullName
+$msi = (Get-ChildItem .\CimianTools-x64-*.msi | Sort-Object Name -Descending | Select-Object -First 1).FullName
 msiexec.exe /i "$msi" /qn /norestart /l*v "$env:TEMP\cimian_install.log"
 ```
 
@@ -378,7 +378,7 @@ If you skipped step 10, remove the demonstration package first:
 Get-CimInstance Win32_Product -Filter "Name='ExampleApp'" | Invoke-CimMethod -MethodName Uninstall
 ```
 
-Remove the client. This takes out the service, both scheduled tasks, the PATH entry and the
+Remove the client. This takes out the service, the scheduled task, the PATH entry and the
 registry stamp:
 
 ```powershell

@@ -62,7 +62,7 @@ cross-platform target and no x86 runtime identifier; the only architectures are
 
 - `CimianPaths`, the single definition of every on-disk location the tools use —
   `C:\ProgramData\ManagedInstalls` and its subdirectories, `C:\Program Files\Cimian`,
-  the trigger flag files, `Config.yaml`, `InstallInfo.yaml`, `SelfServeManifest.yaml`.
+  the trigger flag files and request folders, `Config.yaml`, `InstallInfo.yaml`, `SelfServeManifest.yaml`.
   Never hardcode one of these paths in a tool; add or use a constant here.
 - `Models/` — the deserialised shapes of catalogs, manifests, `InstallInfo.yaml`,
   system facts, install triggers, installation-state results, reporting records and
@@ -128,28 +128,31 @@ Five programs are involved on a managed machine.
 
 `managedsoftwareupdate` is the engine. It does the work and holds no server of its
 own. It is started three ways: by the hourly scheduled task with `--auto`, by the
-`CimianWatcher` service when a trigger flag file appears, or by an administrator
+`CimianWatcher` service when a run request appears, or by an administrator
 typing it in an elevated shell.
 
 `cimiwatcher` runs as the `CimianWatcher` Windows service under LocalSystem. It
 polls `C:\ProgramData\ManagedInstalls` every ten seconds for two flag files —
 `.cimian.bootstrap` for a run with a visible GUI, `.cimian.headless` for a silent
-one. It reads an optional argument line out of the file, **deletes the file**, then
-launches `managedsoftwareupdate`, and for the GUI case also launches
-`cimistatus.exe`. An in-process flag serialises runs; if a run is already active the
-flag file is left on disk and picked up on the next poll. Because the file is
+one — and its `triggers\` folder for request files of the same two kinds. The root
+flags count only when SYSTEM or an administrator owns them; `triggers\` is where
+tools running as a standard user put their requests. The service reads an optional
+argument line out of the file, checks it against an allow-list, **deletes the file**,
+then launches `managedsoftwareupdate`, and for a GUI request with no argument line
+also launches `cimistatus.exe`. An in-process flag serialises runs; if a run is
+already active the file is left on disk and picked up on a later poll. Because the file is
 deleted before the engine starts, a triggered run does not see itself as being in
 bootstrap mode. The same executable also manages its own service registration:
-`cimiwatcher install`, `remove`, `start`, `stop`, `status`, plus `debug` to run the
+`cimiwatcher install`, `remove`, `start`, `stop`, `pause`, `continue`, `status`, plus `debug` to run the
 watcher in the console and `service` for the service control manager itself.
 
-`cimitrigger` writes those same flag files from the command line — `cimitrigger gui`
-and `cimitrigger headless` — and falls back to direct elevation if the service does
-not consume the file.
+`cimitrigger` writes request files into `triggers\` from the command line —
+`cimitrigger gui` and `cimitrigger headless` — and falls back to direct elevation if
+the service does not consume the file.
 
 `cimistatus` (the WPF window) and `Managed Software Center` (the WinUI 3 self-service
 portal) are the two graphical applications. Managed Software Center also writes
-`.cimian.bootstrap` to start work, which is how a standard user gets an elevated run
+a request file into `triggers\` to start work, which is how a standard user gets an elevated run
 without a UAC prompt: the SYSTEM-context service does the launching.
 
 ### Status IPC
@@ -174,7 +177,8 @@ Center; one shared port made the two collide. Managed Software Center retries th
 bind every two seconds if the port is in use.
 
 The connection is duplex. The engine sends `statusMessage`, `detailMessage`,
-`percentProgress`, `displayLog`, `itemStatus` and `quit`; the graphical application
+`percentProgress`, `displayLog`, `itemStatus`, `restartRequired`, `logoutRequired`
+and `quit`; the graphical application
 can send `{"type":"stop"}` back, which is the only command the engine acts on — it
 cancels the run. `cimistatus` does not understand `itemStatus`, so per-item
 lifecycle detail appears only in Managed Software Center. Neither `quit` nor a
@@ -186,21 +190,25 @@ user.
 Everything else the components share, they share through files under
 `C:\ProgramData\ManagedInstalls`:
 
-- `.cimian.bootstrap` / `.cimian.headless` — trigger files, written by
-  `cimitrigger` or Managed Software Center, consumed and deleted by the watcher.
+- `.cimian.bootstrap` / `.cimian.headless` — trigger files at the root, written by
+  an administrator or SYSTEM, consumed and deleted by the watcher.
+- `triggers\` — one request file per request from `cimitrigger`, Managed Software
+  Center or `cimistatus`, consumed and deleted by the watcher.
 - `.cimian.selfupdate` — marks a staged update of Cimian itself.
 - `InstallInfo.yaml` — the engine's view of pending work; Managed Software Center
   reads it and watches it for changes to detect a run finishing.
-- `SelfServeManifest.yaml` — the user's self-service selections, written by
-  Managed Software Center and read by the engine.
+- `selfservice\` — each user's self-service choices, written by Managed Software
+  Center and taken in by the engine.
+- `SelfServeManifest.yaml` — the self-service selections the engine acts on; only
+  SYSTEM and Administrators can write it.
 - `logs/` and `reports/` — session logs and the reporting exports.
 
 ```mermaid
 flowchart TD
     T["Scheduled task<br/>--auto"] --> E
     A["Administrator shell"] --> E
-    G["cimitrigger"] -->|writes flag file| F[".cimian.bootstrap<br/>.cimian.headless"]
-    M["Managed Software Center<br/>(user session)"] -->|writes flag file| F
+    G["cimitrigger"] -->|writes request file| F["triggers\<br/>.cimian.bootstrap<br/>.cimian.headless"]
+    M["Managed Software Center<br/>(user session)"] -->|writes request file| F
     F -->|polled every 10 s| W["CimianWatcher service<br/>(cimiwatcher, LocalSystem)"]
     W -->|launches| E["managedsoftwareupdate"]
     W -->|launches, GUI runs only| S["cimistatus"]

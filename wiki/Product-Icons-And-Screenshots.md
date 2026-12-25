@@ -139,8 +139,10 @@ marked experimental:
 cimiimport C:\Downloads\ExampleApp-3.2.1.msi --extract-icon
 ```
 
-It writes `<repo>/icons/<name>.png` and sets `icon_name` in the pkgsinfo it creates. Use
-`--icon <path>` to write the extracted file somewhere else. Extraction failures are not fatal
+It works on `.exe`, `.msi`, `.msix`, `.appx` and `.nupkg` installers, writes
+`<repo>/icons/<name>.png` and sets `icon_name` in the pkgsinfo it creates. Use
+`--icon <path>` to write the extracted file somewhere else; `icon_name` records only the
+filename, so the file still has to end up in `<repo>/icons/`. Extraction failures are not fatal
 to the import, so check the result rather than assuming an icon appeared. `makepkginfo` does
 not write `icon_name` at all — add it by hand when you need it.
 
@@ -171,7 +173,7 @@ catalogs:
 ```
 
 Use a YAML block scalar for multi-paragraph text. Line endings are normalised and runs of
-three or more blank lines are collapsed when the catalog is built. An empty `description` is
+blank lines are collapsed to one when the catalog is built. An empty `description` is
 dropped entirely when a pkgsinfo is rewritten, so leave the key out rather than setting it to
 an empty string.
 

@@ -69,10 +69,11 @@ stage has its own idea of which keys exist.
 3. **Client consumption.** `managedsoftwareupdate` downloads the catalogs its manifests ask
    for, matches item names against the manifest, and acts.
 
-This matters because the three stages parse the file with different key sets, and any key a
-stage does not recognise is dropped without comment. A key is only genuinely supported if it
-survives all three legs. Several keys are written happily by the authoring tools, carried
-into the catalog, and then ignored by the client. The
+This matters because the three stages parse the file with different key sets. `makecatalogs`
+carries keys it does not know into the catalog, apart from `notes`, `variables` and top-level
+keys starting with `_`, and the client drops any key it does not recognise without comment.
+Several keys are written happily by the authoring tools, carried into the catalog, and then
+ignored by the client. The
 [Supported pkgsinfo Keys](Supported-pkgsinfo-Keys) page lists every one of them.
 
 The same tolerance means a **typo is never an error**. `unattendend_install: true` parses
@@ -193,14 +194,13 @@ An item in `Testing` at a higher version than the one in `Production` will be th
 installs, on any device subscribed to both.
 
 That merge rule is why **duplicate `name` + `version` inside one catalog is a problem**.
-`makecatalogs` does not detect it: it does no duplicate checking, no required-field
-validation, and no version-string sanity checking. Deserialisation is the only gate. Two
-pkgsinfo files declaring `ExampleApp` at `1.2.0` both parse, both publish, and both land in
-the catalog. The client then compares them, finds neither version higher, and keeps whichever
-it happened to load first — which is stable only by accident. The two entries can differ in
-every other respect: different payload, different detection, different scripts. Nothing warns
-you, and the promotion state of the package becomes unreadable, because "is 1.2.0 in
-Production?" now has two answers.
+`makecatalogs` warns when a catalog holds two such items that nothing sends to different
+computers (`supported_architectures`, the OS version range, `minimum_cimian_version` or
+`installable_condition`), but it still publishes both. The client compares them, finds neither
+version higher, and keeps whichever it happened to load first — which is stable only by
+accident. The two entries can differ in every other respect: different payload, different
+detection, different scripts. The promotion state of the package becomes unreadable, because
+"is 1.2.0 in Production?" now has two answers.
 
 The practical rules that follow:
 

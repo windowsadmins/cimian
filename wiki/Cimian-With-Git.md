@@ -19,6 +19,7 @@ Track the files a human writes:
   Reviewing manifest diffs catches more outages than reviewing pkgsinfo diffs.
 - `icons\` — small PNGs that change rarely. Tracking them is cheap and keeps the repo
   self-contained.
+- `client_resources\` — only if you [brand Managed Software Center](client-resources-sync).
 
 ## What to leave out, and what it costs you
 
@@ -141,7 +142,7 @@ unpack the published binaries as a step.
    *partial* catalogs — the exit code is a guard, not a rollback. Publishing them would take
    items offline. Fail the job and publish nothing.
 5. Publish `catalogs\` and `manifests\` to the web server.
-6. Publish `icons\` if it changed.
+6. Publish `icons\` and `client_resources\` if they changed.
 
 **The publish step must mirror deletions, not just uploads.** `makecatalogs` deletes any
 catalog file that the current pkgsinfo set no longer produces, and manifests get retired too. A

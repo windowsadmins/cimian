@@ -18,20 +18,25 @@ never reaches a device. Only `installer.type` counts.
 
 If you leave `installer.type` blank, the type is inferred from the payload's file extension:
 `.msi`, `.exe`, `.nupkg`, `.ps1`, and `.msix`/`.appx`/`.msixbundle`/`.appxbundle`
-(all four mapping to `msix`). Anything else infers to `exe`. With no payload at all, the type
-becomes `script`.
+(all four mapping to `msix`), and `.pkg`. Anything else infers to `exe`. This inference only
+chooses how to run a downloaded payload: detection treats a blank type as script-only. An
+item with no payload must declare `nopkg` or `script`, or the install fails with
+`Download missing`. Set `installer.type` explicitly on every item.
 
 If you set `installer.type` to something Cimian does not recognise — including a typo such as
 `msii` — it does not error. **It falls through to the EXE installer**, which will try to
 execute your payload directly. For an MSI that means launching the `.msi` as if it were a
 program, which fails in a way that does not obviously point at the typo. Recognised values
-are: `msi`, `exe`, `msix`, `appx`, `powershell`, `ps1`, `nupkg`, `chocolatey`, `nopkg` and
-`script`.
+are: `msi`, `exe`, `msix`, `appx`, `powershell`, `ps1`, `nupkg`, `chocolatey`, `nopkg`,
+`script` and the legacy `pkg`.
 
-Two behaviours are shared across every type. Exit codes `0`, `3010` and `1641` always count as
-success, `3010` additionally noting that a reboot is required and `1641` that the installer has started one; you can add more with
-`installer.success_codes`. And a preinstall script that exits non-zero fails the install
-before the installer runs, while a postinstall script that exits non-zero only logs a warning.
+Two behaviours are worth knowing up front. For installers the client launches directly
+(`msiexec`, EXE and Chocolatey), exit codes `0`, `3010` and `1641` always count as success,
+`3010` additionally noting that a reboot is required and `1641` that the installer has started
+one; you can add more with `installer.success_codes`. A package installed through
+sbin-installer succeeds only on exit code `0`. And a preinstall script that exits non-zero
+fails the install before the installer runs, while a postinstall script that exits non-zero
+only logs a warning — except on `nopkg` and `script` items, where it fails the install.
 
 ## MSI
 
@@ -72,17 +77,21 @@ updating its registry entry.
 
 **Arguments.** The client always runs
 `msiexec.exe /i "<payload>" /qn /norestart /l*v "<log>"` and appends whatever you put in
-`installer.args`. Pass MSI properties as bare `NAME=VALUE` pairs; do not restate `/qn` or
+`installer.args`. When an older build of the same ProductCode is already installed, it also
+adds `REINSTALL=ALL REINSTALLMODE=vomus`, unless your arguments already set `REINSTALL`,
+`REINSTALLMODE`, `TRANSFORMS` or `MSINEWINSTANCE`. Pass MSI properties as bare `NAME=VALUE` pairs; do not restate `/qn` or
 `/norestart`. Verbose logs land under
 `C:\ProgramData\ManagedInstalls\logs\installs\<Item>_install.1.log`, with the three most
 recent kept.
 
 MSI installs are serialised against each other, and exit code `1618` (another installation is
-already in progress) is retried up to three times with a 30- then 60-second backoff.
+already in progress) is attempted up to three times with a 30- then 60-second backoff.
 
 An MSI built by `cimipkg` is recognised by a `CIMIAN_PKG_BUILD_INFO` property and, when
 sbin-installer is present on the device and `ForceChocolatey` is not set, is installed through
-sbin-installer instead of a direct `msiexec` call. Vendor MSIs always go to `msiexec`.
+sbin-installer instead of a direct `msiexec` call. On that route sbin-installer receives only
+`installer.flags` and `installer.temp_dir`; `installer.args` is not passed. Vendor MSIs always
+go to `msiexec`.
 
 **Common failure mode.** Detection that never converges. An MSI package with no `installs[]`
 array and no other detection has nothing to report installed state from, so it reinstalls on
@@ -263,7 +272,8 @@ Declare `installs[]`, `installcheck_script` or a `check` block whenever the scri
 can be undone by anything outside Cimian.
 
 **Arguments.** None; `installer.location`, `installer.args` and the rest are unused. If
-`install_script` is empty, the client warns and reports the item as successfully installed.
+`install_script` is empty, the item is reported as successfully installed, with a warning if
+it has no preinstall or postinstall script either.
 
 **Common failure mode.** Silence. A `nopkg` item with an empty or misspelled `install_script`
 reports success having done nothing, and with no detection declared it will never be looked at

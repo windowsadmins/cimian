@@ -84,9 +84,10 @@ update_for:
 inverted relative to `requires`: the patch names the base product, and the base product knows
 nothing about it.
 
-Whenever the base product is installed or updated, every catalog item declaring `update_for` on it
-is pulled in, status-checked and installed after the base product succeeds. A patch that fails is
-a warning and does **not** fail the base product.
+On every run where the base product is in `managed_installs` or `managed_updates`, every catalog
+item declaring `update_for` on it is pulled in and status-checked, and it is checked again after
+the base product installs. A patch that fails while the base product is pulling it in is a warning
+and does **not** fail the base product.
 
 `update_for` is resolved by scanning the whole catalog, so the patch does not need to appear in
 any manifest. That is the point: put the base product in the manifest and let the patch follow.
@@ -125,7 +126,8 @@ than attempted.
 
 During the actual install of each item, a second, recursive algorithm runs:
 
-1. Architecture, OS-version and agent-version eligibility gates. A skip here is not an error.
+1. Architecture, OS-version, agent-version and `installable_condition` eligibility gates. A skip
+   here is not an error.
 2. **`requires` first.** Missing dependencies are downloaded and installed by a recursive call to
    the same routine. **A failed dependency aborts the parent** — the parent is not installed.
 3. The item itself: blocking-application recheck, payload presence check, install, then the
@@ -134,16 +136,20 @@ During the actual install of each item, a second, recursive algorithm runs:
    downloaded and installed the same way. **A failed patch is a warning only** and does not fail
    the parent.
 
-So the ordering guarantee is: **dependencies before the item; updates after the item succeeds.**
+So the ordering guarantee is: **dependencies before the item.** An update that the walk pulls in
+runs after the item succeeds, but a patch already queued for the run keeps its place in the run
+list, which can be ahead of a base product that is only being updated. If a patch must never run
+first, also name the base product in the patch's `requires`.
 
 There is no ordering guarantee *between* two entries in the same `requires` list beyond the order
 you wrote them in, and none at all between unrelated items.
 
 ### Removal order is the mirror image
 
-When an item is removed, every installed catalog item whose `requires` names it is removed
-**first**, recursively. If a dependent fails to remove, the parent removal is abandoned. See
-[Uninstalling Software](Uninstalling-Software).
+When an item is removed, any catalog item whose `requires` names it **and that is also queued for
+removal in the same run** is removed **first**, recursively. If such a dependent fails to remove,
+the parent removal is abandoned. A dependent that is not queued stays installed, so list it in
+`managed_uninstalls` too. See [Uninstalling Software](Uninstalling-Software).
 
 ## Cycles
 
@@ -226,9 +232,9 @@ installs:
 unattended_install: true
 ```
 
-The manifest still lists only `ExampleVendorSuite`. Whenever the suite is installed or updated,
-the hotfix is evaluated and applied afterwards. If the hotfix fails, the suite install still
-counts as successful and the hotfix is retried next run.
+The manifest still lists only `ExampleVendorSuite`. The hotfix is evaluated on every run
+alongside the suite, and installed when its own check says it is needed. If the hotfix fails, the
+suite install still counts as successful and the hotfix is retried next run.
 
 ### What not to write
 

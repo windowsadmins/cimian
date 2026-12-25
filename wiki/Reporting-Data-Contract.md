@@ -39,9 +39,9 @@ as local to the machine.
 ### When the files are written
 
 `sessions.json`, `events.json`, `items.json` and `loop_suppressed.json` are written
-together, twice per completed run: once after the install pass, so that a postflight
-script can read this run's own state, and once again when the session ends. A run that
-crashes hard, or is killed, does not write them at all — which is why the next run
+together when the session ends. A run that gets as far as installing also writes them
+just before the postflight script, so that the script can read this run's own state. A
+run that is killed does not write them at the end — which is why the next run
 closes out the abandoned session before it starts. See [Logging](Logging).
 
 Treat these files as "the last run that finished", not "the last run that started", and
@@ -75,7 +75,7 @@ from that run's session directory.
 | `successes` | integer | |
 | `failures` | integer | |
 | `duration` | string \| absent | `hh:mm:ss.fffffff`; omitted when zero |
-| `packages_handled` | array of string | Item names touched by the run |
+| `packages_handled` | array of string | Item names in the run's manifests, not only those acted on; empty when the run `failed` |
 
 `environment` always carries `hostname`, `user`, `os_version`, `architecture`
 (`x64` on any 64-bit Windows, arm64 included; `x86` otherwise), `process_id`, and `log_version` (currently `"2.0"`), plus the run's
@@ -124,7 +124,7 @@ you need and ignore the rest.
 | `running` | The session started and has not ended | Normal for the newest entry during a run. A `running` session whose process is gone is rewritten as `aborted` by the next run |
 | `completed` | The run finished with no failed items | Healthy |
 | `partial_failure` | The run finished; one or more items failed | The run itself is fine, the failures are per item. Look at `items.json` |
-| `failed` | The run hit an unhandled error | Reports for that run were not regenerated. Investigate the session log |
+| `failed` | The run hit an unhandled error | The reports are rewritten, but `items.json` and `loop_suppressed.json` can be empty. Investigate the session log |
 | `aborted` | The run was killed before it finished, and a later run closed it out | The machine did not complete that run. `environment.aborted_reason` names the last item it was processing |
 
 A machine whose newest session is `aborted` has not been managed successfully, even
@@ -165,9 +165,9 @@ same schema as JSON Lines, one object per line. See [Logging](Logging).
 | `installed_version` | string \| absent | Version found on the machine, when a check determined one |
 | `target_version` | string \| absent | Version the check compared against |
 
-`status` on an `install` event is `pending`, `completed` or `failed`. `status` on a
-`status_check` event is the raw detection outcome: `installed`, `pending`, `error` or
-`unknown`.
+`status` on an `install` event is `started`, `pending`, `completed` or `failed`.
+`status` on a `status_check` event is the raw detection outcome: `installed`,
+`pending`, `error` or `unknown`.
 
 `detection_method` is one of `registry`, `file`, `directory`, `wmi`, `script`, `msi`,
 `msix`, `self_update`, `installs_array`, `managed_installs`, `reportmate_usage`, or
@@ -198,24 +198,23 @@ times. To reconstruct one item's history, group by `package_name` and order by
 
 ## items.json
 
-The current snapshot: one record per managed item, with counters accumulated from the
-recent event history. This is the file to read for "what is on this machine and what
+The current snapshot: one record per managed item. This is the file to read for "what is on this machine and what
 state is it in".
 
 Two properties of this file trip up consumers:
 
 - Items managed by MDM rather than by Cimian (item types `managedprofile` and
   `managedapp`) are excluded.
-- If a run produces no items at all, the file is **not** written and the previous
-  version stays on disk. Check the newest `sessions.json` entry to decide whether
-  `items.json` is current.
+- The file is rewritten every time the reports are, as `[]` when there are no items.
+  Check the newest `sessions.json` entry before reading an empty array as "nothing
+  is managed".
 
 | Field | Type | Notes |
 |---|---|---|
-| `id` | string | Item name, lowercased, spaces removed |
+| `id` | string | An identifier that can change from one run to the next. Join on `item_name` instead |
 | `item_name` | string | Item name as in the manifest |
 | `display_name` | string \| absent | Catalog display name; falls back to `item_name` |
-| `item_type` | string | `managed_installs`, `managed_updates`, `managed_uninstalls` |
+| `item_type` | string | `managed_installs` (which also covers optional, default and self-service items), `managed_updates`, `managed_uninstalls` |
 | `current_status` | string | One of exactly six values, see below |
 | `latest_version` | string | Version the catalog offers |
 | `installed_version` | string \| absent | Version found on the machine, when detection determined one |
@@ -228,7 +227,7 @@ Two properties of this file trip up consumers:
 | `update_count` | integer | |
 | `removal_count` | integer | |
 | `failure_count` | integer | |
-| `warning_count` | integer | |
+| `warning_count` | integer | `1` when the item has a warning, otherwise `0` |
 | `total_sessions` | integer | Sessions in which the item was seen |
 | `warning_messages` | array of string \| absent | The warning split into its parts; a looping install produces two — what the loop is, and what the package's own checks keep finding |
 | `install_loop_detected` | bool | Passive loop flag for dashboards. Not the same as active suppression |
@@ -260,9 +259,21 @@ Two properties of this file trip up consumers:
 | `detection_method` | string \| absent | |
 | `status_determined_at` | string \| absent | ISO 8601 |
 
+The current client declares some of these fields without filling them.
+`last_successful_time` is an empty string; `update_count`, `removal_count` and
+`total_sessions` are `0`; `is_signed` is `false`; and `install_method`, `package_format`,
+`package_id`, `developer`, `architecture`, `install_location`, the other signature
+fields, `sbin_installer`, `pkg_build_version`, `status_reason`, `status_reason_code`,
+`detection_method` and `status_determined_at` are absent. `install_count`,
+`failure_count`, `recent_attempts` and `loop_details` are meant to come from event
+history, which the client does not find in the dated log tree, so expect `0`, an empty
+array and no `loop_details`, and `install_loop_detected` to be `true` only for items
+loop protection is holding. `last_attempt_time` and `last_update` are the time the
+record was written. Use `events.json` for reasons and history.
+
 ```json
 {
-  "id": "exampleapp",
+  "id": "pkg_3fa09c1d",
   "item_name": "Example App",
   "display_name": "Example App",
   "item_type": "managed_installs",
@@ -270,24 +281,21 @@ Two properties of this file trip up consumers:
   "latest_version": "3.2.1",
   "installed_version": "3.2.1",
   "last_seen_in_session": "2026-03-04-1415",
-  "last_successful_time": "2026-03-04T22:16:12Z",
+  "last_successful_time": "",
   "last_attempt_time": "2026-03-04T22:16:12Z",
   "last_attempt_status": "Installed",
   "last_update": "2026-03-04T22:16:12Z",
-  "install_count": 1,
+  "install_count": 0,
   "update_count": 0,
   "removal_count": 0,
   "failure_count": 0,
   "warning_count": 0,
-  "total_sessions": 14,
+  "total_sessions": 0,
   "install_loop_detected": false,
   "type": "cimian",
-  "is_signed": true,
+  "is_signed": false,
   "last_error": "",
-  "status_reason": "All 2 install checks passed",
-  "status_reason_code": "file_match",
-  "detection_method": "installs_array",
-  "status_determined_at": "2026-03-04T22:16:12Z"
+  "recent_attempts": []
 }
 ```
 
@@ -300,7 +308,7 @@ installed" rather than as a precise statement.
 | Value | Meaning | How a consumer should treat it |
 |---|---|---|
 | `Installed` | Detection confirmed the item is present at the expected version, or an install completed successfully this run | Compliant |
-| `Pending` | The item needs action, or was deferred, or the status could not be resolved | Not compliant, but not an error. Read `status_reason_code` before alerting |
+| `Pending` | The item needs action, or was deferred, or the status could not be resolved | Not compliant, but not an error. Read the item's `status_reason_code` in `events.json` before alerting |
 | `Warning` | The item was acted on or held back and needs follow-up, but nothing failed outright | Surface it. This is where loop-suppressed and self-reported-warning items appear |
 | `Error` | An install, update or removal failed, or detection itself errored | Alert. `last_error` carries the detail |
 | `Removed` | The item was uninstalled, or the manifest asks for its removal and it is gone | Compliant with a removal intent |
@@ -329,11 +337,11 @@ package suppressed several runs ago still appears while its window stands.
 |---|---|---|
 | `name` | string | Item name |
 | `version` | string | Version that was being attempted |
-| `reason` | string | The counting rule that tripped, and for how long |
+| `reason` | string | The counting rule that tripped, noting an escalated window when there is one |
 | `suppressed_until` | string \| absent | UTC time the window expires |
 | `trigger` | object \| absent | The detection result that keeps deciding the package must run |
 | `trigger_summary` | string | Human-readable form of the trigger, including how consistent it has been |
-| `clear_command` | string | The literal command an admin can run to clear it |
+| `clear_command` | string | The command that clears it. The item name is not quoted, so quote it yourself when it contains spaces |
 
 `trigger` is `reason_code` (a status reason code), `detection_method`, `detail` (the
 path, GUID or script output that decided it, flattened to one line and truncated), and
@@ -343,7 +351,7 @@ optionally `installed_version`.
 {
   "name": "Example App",
   "version": "3.2.1",
-  "reason": "Rapid-fire loop: 3 installs within 2 hours; paused for 12h",
+  "reason": "3 installs within 2 hours",
   "suppressed_until": "2026-03-05T02:16:12Z",
   "trigger": {
     "reason_code": "file_missing",
@@ -407,8 +415,9 @@ alongside the cache directory.
 
 ## cimian_selfcheck.json
 
-Written by `managedsoftwareupdate --self-check`, which the watchdog scheduled task runs
-periodically. It confirms the client's own binaries are present.
+Written by `managedsoftwareupdate --self-check`, which confirms the client's own
+binaries are present. The installer does not schedule that check, so the file is only as
+recent as the last time something ran it.
 
 Unlike everything else here it is compact single-line JSON with camelCase keys:
 `timestamp` (UTC), `machine`, `installDir`, `requiredBinaries`, `missingBinaries`,
@@ -435,8 +444,8 @@ Absent is not empty. Null-valued fields are omitted entirely rather than written
 `null`, so distinguish "key missing" from "value empty".
 
 Do not derive compliance from `current_status` alone. `Pending` covers both "will
-install on the next run" and "deferred outside its window"; `status_reason_code`
-separates them.
+install on the next run" and "deferred outside its window"; the `status_reason_code`
+in `events.json` separates them.
 
 Do not treat `Warning` as a failure, or `loop_suppressed.json` as an error list. Loop
 suppression is the client protecting the machine from a package that never converges;

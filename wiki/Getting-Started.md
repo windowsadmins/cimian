@@ -19,7 +19,7 @@ Download the MSI for the machine's architecture from the project's releases and 
 silently. The MSI contains both the client and the authoring tools.
 
 ```powershell
-$msi = (Get-ChildItem .\Cimian-*-x64.msi | Sort-Object Name -Descending | Select-Object -First 1).FullName
+$msi = (Get-ChildItem .\CimianTools-x64-*.msi | Sort-Object Name -Descending | Select-Object -First 1).FullName
 msiexec.exe /i "$msi" /qn /norestart /l*v "$env:TEMP\cimian_install.log"
 ```
 
@@ -94,8 +94,7 @@ DefaultArch: x64
 ```
 
 `SoftwareRepoURL` and `ClientIdentifier` are read by the client; keys are PascalCase and an
-unrecognised key is silently ignored. `RepoPath` is read by every authoring tool: `cimiimport`, `makepkginfo`, `makecatalogs`
-and `manifestutil`.
+unrecognised key is silently ignored. `RepoPath` is read by `cimiimport`, `makepkginfo`, `makecatalogs` and `manifestutil`.
 
 `ClientIdentifier` is the name of the manifest this device asks for, and it is what step 7
 creates. Use whatever you like; `WORKSTATION-01` is a placeholder.
@@ -177,8 +176,8 @@ For later edits, `manifestutil` adds and removes items without hand-editing:
 manifestutil --manifest WORKSTATION-01 --add-pkg ExampleApp --section managed_installs
 ```
 
-Note that `manifestutil` understands only a subset of the manifest keys and drops the rest
-when it rewrites a file. See [Manifests](Manifests) and [manifestutil](manifestutil).
+`manifestutil` edits only `managed_installs`, `managed_uninstalls`, `managed_updates` and
+`optional_installs`; other keys in the file are written back as they were. See [Manifests](Manifests) and [manifestutil](manifestutil).
 
 ## 8. Check what the client would do
 

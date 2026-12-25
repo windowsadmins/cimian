@@ -126,6 +126,8 @@ These print a warning and do not affect the exit code:
   it: `<pkgsinfo path> is missing name key; it is NOT in the catalogs`.
 - **No `version`.** The item is published, but clients cannot compare it with what is
   installed.
+- **A `supersedes` key.** Clients ignore it; list the old item under `managed_uninstalls`
+  instead.
 - **Duplicates.** Two items in the same catalog have the same `name` and `version`, and the
   same `supported_architectures`, `minimum_os_version`, `maximum_os_version`,
   `minimum_cimian_version` and `installable_condition`. A client keeps only one of them. The warning names every file.
@@ -174,7 +176,7 @@ items:
   unattended_uninstall: false
   installer:
     location: apps/example/ExampleApp-1.2.3.msi
-    hash: 0123456789abcdef0123456789abcdef
+    hash: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
     type: msi
     size: 48234496
   OnDemand: false
@@ -205,7 +207,8 @@ including a description-only change — clears suppression. See
 `makecatalogs` copies a key it does not know into the catalog as it is, at any depth, with no
 warning. A key that only a newer client understands therefore works before `makecatalogs`
 learns about it. A misspelled key is carried too, and does nothing on any client. Admin
-`notes` and top-level keys that start with an underscore, such as `_metadata`, stay out.
+`notes`, [`variables`](Introduction-To-pkgsinfo-Files#variables) (already substituted by then)
+and top-level keys that start with an underscore, such as `_metadata`, stay out.
 
 The keys `makecatalogs` knows today are:
 
@@ -218,7 +221,7 @@ The keys `makecatalogs` knows today are:
 `preinstall_script`, `postinstall_script`, `preuninstall_script`,
 `postuninstall_script`, `installcheck_script`, `uninstallcheck_script`,
 `uninstallable`, `install_script`, `uninstall_script`, `version_script`,
-`restart_action`, `installer_timeout`, `force_install_after_date`, `precache`,
+`restart_action`, `restart_action_for_uninstall`, `installer_timeout`, `force_install_after_date`, `precache`,
 `check`, `install_window`, `OnDemand`, `recurring`.
 
 Within `installer:` and each `uninstaller:` entry: `location`, `hash`, `type`,
@@ -226,9 +229,9 @@ Within `installer:` and each `uninstaller:` entry: `location`, `hash`, `type`,
 `temp_dir`, `product_code`, `upgrade_code`, `identity_name`.
 
 Within each `installs:` entry: `type`, `path`, `md5checksum`, `version`,
-`product_code`, `upgrade_code`, `display_name`, `identity_name`. Note that `key_path`,
-which [cimiimport](cimiimport) writes into `installs` entries and the client can read, is
-not in this list, so it is dropped from the catalogs.
+`product_code`, `upgrade_code`, `display_name`, `identity_name`. The `key_path` that
+[cimiimport](cimiimport) writes into `installs` entries is not in this list; like any other
+unknown key it is carried into the catalogs.
 
 Key names are matched exactly as written, including `OnDemand`, which is
 capitalised where every other key is lower case with underscores.
@@ -245,8 +248,8 @@ Run `makecatalogs` after any change to the repo's metadata:
 - deleting a pkgsinfo and its payload
 
 You do not need to run it after [cimiimport](cimiimport), which runs
-`makecatalogs` itself at the end of a successful import. You do need to run it
-after [repoclean](repoclean), which does not.
+`makecatalogs` itself at the end of a successful import, or after
+[repoclean](repoclean) `--remove`, which rebuilds the catalogs after deleting.
 
 If your repo is served from a static file host or CDN, publishing the changed
 files under `<repo>\catalogs` is a separate step; `makecatalogs` only writes to
@@ -268,9 +271,9 @@ do, those packages are absent from every catalog, so clients that were installin
 them stop seeing them. This is the intended behaviour, not a spurious failure —
 resist adding `--tolerate_parse_errors` to a pipeline permanently.
 
-**`Error: No repo_path found in config or via --repo_path`.** You ran the tool on
-a machine with no `%ProgramData%\ManagedInstalls\Config.yaml`, or with one that
-does not set `repo_path`. Pass `--repo_path`.
+**`Error: No RepoPath found in Config.yaml, and no --repo_path given.`** You ran the tool on
+a machine with no `%ProgramData%\ManagedInstalls\Config.yaml` (which also prints
+`Error: Config file not found`), or with one that does not set `RepoPath`. Pass `--repo_path`.
 
 **`has missing installer => pkgs/…`.** The pkgsinfo names a payload that is not in
 `pkgs\`. Clients will download-fail on that item. Common causes are a payload that

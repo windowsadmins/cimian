@@ -140,10 +140,7 @@ catalogs:
 managed_installs:
   - Example App
 conditional_items:
-  - condition:
-      key: "hostname"
-      operator: "LIKE"
-      value: "LAB-*"
+  - condition: hostname LIKE "LAB-*"
     managed_installs:
       - ExampleProvisioningStep
 ```

@@ -51,6 +51,7 @@ to put one package on one machine. If you already run Munki,
 | [Managed Software Center](Managed-Software-Center) | The end-user self-service application |
 | [Optional Installs And Self Service](Optional-Installs-And-Self-Service) | Letting users choose their own software |
 | [Featured Items](Featured-Items) | Promoting items in the interface |
+| [Branding](client-resources-sync) | Banners, sidebar links and other customisation |
 | [Product Icons And Screenshots](Product-Icons-And-Screenshots) | Making items look right |
 
 ## Client configuration

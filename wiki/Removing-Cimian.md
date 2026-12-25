@@ -15,7 +15,7 @@ complete, and only then remove the client.
 If you still have the MSI that installed the current build, use it:
 
 ```powershell
-$msi = (Get-ChildItem .\Cimian-*-x64.msi | Sort-Object Name -Descending | Select-Object -First 1).FullName
+$msi = (Get-ChildItem .\CimianTools-x64-*.msi | Sort-Object Name -Descending | Select-Object -First 1).FullName
 msiexec.exe /x "$msi" /qn /norestart
 ```
 
@@ -37,14 +37,14 @@ the task and the PATH entry.
 ## What the uninstaller removes
 
 - The scheduled task `Cimian Managed Software Update Hourly`.
-- The `CimianWatcher` service: stopped, then removed via `cimiwatcher.exe uninstall`,
+- The `CimianWatcher` service: stopped, then removed via `cimiwatcher.exe remove`,
   falling back to `sc.exe delete` if the binary is already gone.
 - Any running Cimian processes, including `Managed Software Center.exe` in a user
   session, so file removal is not blocked.
 - The Start Menu folder `C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Cimian`.
 - The `C:\Program Files\Cimian` entry from the machine PATH.
 - The registry key `HKLM\SOFTWARE\Cimian`, including the `AuthHeader` credential if one
-  was stored there.
+  was stored there, and any machine settings under its `Settings` subkey.
 - The `cimian://` link scheme, `HKLM\SOFTWARE\Classes\cimian`.
 - Everything the MSI installed under `C:\Program Files\Cimian`.
 
@@ -78,10 +78,13 @@ touched. That includes:
 | `Receipts\` | per-item install receipts |
 | `sbin\` | `preflight.ps1` and `postflight.ps1` if you deployed them |
 | `conditions\`, `facts\` | conditional-item inputs |
+| `client_resources\`, `branding\`, `preferences.yaml` | Managed Software Center branding and preferences |
+| `triggers\`, `selfservice\` | pending run requests and self-service choices from signed-in users |
+| `quarantine\` | files the permissions repair moved aside |
 | `SelfUpdateBackup\` | a copy of the previous client binaries, if a self-update was in flight |
 | `InstallInfo.yaml`, `SelfServeManifest.yaml` | last run's plan, and user self-service choices |
 | `.cimian.bootstrap`, `.cimian.headless`, `.cimian.selfupdate` | flag files, if any are pending |
-| `cimian_selfcheck.json` | the watchdog's drift marker |
+| `cimian_selfcheck.json` | the `--self-check` drift marker |
 
 **Managed-install receipts in the registry.** `HKLM\SOFTWARE\ManagedInstalls` records the
 installed version of each managed item and is not removed.

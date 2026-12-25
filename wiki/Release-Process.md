@@ -59,9 +59,9 @@ version the build stamps into every artifact.
 
 | Artifact | Name |
 |---|---|
-| Windows Installer package | `Cimian-<YYYY.MM.DD.HHmm>-<arch>.msi` |
-| NuGet package | `CimianTools-<arch>.<YY.M.D.HHmm>.nupkg` |
-| Raw binary archive | `Cimian-<YYYY.MM.DD.HHmm>-<arch>.zip` |
+| Windows Installer package | `CimianTools-<arch>-<YYYY.MM.DD.HHmm>.msi` |
+| NuGet package | `CimianTools-<arch>-<YY.M.D.HHmm>.nupkg` |
+| Raw binary archive | `CimianTools-<arch>-<YYYY.MM.DD.HHmm>.zip` |
 
 `<arch>` is `x64` or `arm64`, and both are built. The version in the MSI and zip
 names is the tag verbatim; the NuGet package uses the shorter `YY.M.D.HHmm`
@@ -79,8 +79,8 @@ The upload glob also matches `*.intunewin`, but the workflow does not pass
 
 ## The tag-to-artifact consistency check
 
-After the build, the workflow finds the first `release\Cimian-*-x64.msi`, matches
-its name against `^Cimian-(\d{4}\.\d{2}\.\d{2}\.\d{4})-x64\.msi$`, and compares the
+After the build, the workflow finds the first `release\CimianTools-x64-*.msi`, matches
+its name against `^CimianTools-x64-(\d{4}\.\d{2}\.\d{2}\.\d{4})\.msi$`, and compares the
 captured datestamp with the tag. Any of three conditions fails the job outright:
 
 - no x64 MSI was produced at all,

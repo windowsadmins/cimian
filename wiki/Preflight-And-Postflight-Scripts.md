@@ -19,6 +19,10 @@ If neither path exists the hook is a no-op and the run continues normally. There
 `preflight.d` directory and no support for more than one script per hook — if you need
 several steps, call them from the one script.
 
+The script must be writable only by SYSTEM and administrators, as must its folder. Cimian
+refuses to run one that a standard user could have written or replaced, and treats the refusal
+as a failed script.
+
 The install directory is checked first, so a script shipped inside the Cimian package wins
 over one dropped into `sbin`. Deploy your own script to `%ProgramData%\ManagedInstalls\sbin`
 unless you deliberately want it replaced by the next client upgrade.
@@ -79,7 +83,8 @@ directories, and **before** manifests are retrieved:
 10. Deferral filters, downloads, installs, uninstalls
 
 Step 5 is the point of the hook. After preflight returns, Cimian re-reads
-`%ProgramData%\ManagedInstalls\Config.yaml` and reconstructs the services that depend on it,
+`%ProgramData%\ManagedInstalls\Config.yaml`, with policy and machine settings applied over it
+again, and reconstructs the services that depend on it,
 so a preflight script that rewrites `SoftwareRepoURL` or `ClientIdentifier` affects the
 session it is running in. Anything the script changes before this point takes effect; the
 config as it stood when the process started is discarded.
@@ -205,7 +210,8 @@ Set-Content -Path $configPath -Value $config -Encoding UTF8
 exit 0
 ```
 
-Only the keys the client actually reads are worth writing. `Config.yaml` keys are PascalCase
+A key that policy or machine settings set wins over what the script writes. Only the keys the
+client actually reads are worth writing. `Config.yaml` keys are PascalCase
 — see [Client Configuration](Client-Configuration).
 
 Preflight is also where per-run housekeeping belongs: releasing a licence server lock,

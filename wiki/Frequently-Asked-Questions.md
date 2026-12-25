@@ -9,7 +9,7 @@ covers the subject properly. Where the honest answer is "it does not do that", i
 ### Does Cimian need a special server?
 
 No. There is no Cimian server component, no API and no database. The client makes plain
-`GET` requests for files at four fixed path shapes, so any static HTTP or HTTPS server is
+`GET` requests for files at fixed paths, so any static HTTP or HTTPS server is
 enough — IIS, nginx, Apache, a CDN, a storage bucket behind an HTTP endpoint.
 
 Two things the server must get right: return a real **404** for a missing file, because only
@@ -32,11 +32,11 @@ request. See
 
 ### What happens when the repository is unreachable?
 
-Catalogs fall back to the copy cached on the device, so a run can still evaluate items and
-install from cache. Manifest resolution is stricter: any non-404 failure aborts it outright
-rather than falling through to a catch-all manifest, and the device gets no managed items
-for that run. That is deliberate — a transient server error must never silently reconfigure
-a machine.
+Plan on that run doing nothing. Each run empties the cached catalogs and manifests before
+downloading fresh ones, so there is no earlier copy to work from. Manifest resolution also
+stops at any non-404 failure rather than falling through to a catch-all manifest, and the
+device gets no managed items for that run. That is deliberate — a transient server error
+must never silently reconfigure a machine.
 
 ### Is there proxy support?
 
@@ -103,15 +103,16 @@ From the machine, elevated:
 managedsoftwareupdate --auto --show-status
 ```
 
-Without a shell, drop a trigger file and let the watcher service pick it up within ten
-seconds — this is what a remote management tool or an Intune remediation script would do:
+Without elevation, ask the watcher service to start the run; it picks the request up within
+about ten seconds — this is what a remote management tool or an Intune remediation script would do:
 
 ```
 cimitrigger headless
 ```
 
-Or write `C:\ProgramData\ManagedInstalls\.cimian.headless` directly, which is the same
-thing without the tool. There is no way to trigger a run from the repository side: Cimian
+An administrator or SYSTEM process can also create
+`C:\ProgramData\ManagedInstalls\.cimian.headless` directly, which the watcher treats the
+same way. There is no way to trigger a run from the repository side: Cimian
 pulls, and nothing listens on the network for an instruction. See
 [cimitrigger](cimitrigger) and [cimiwatcher](cimiwatcher).
 
@@ -121,8 +122,9 @@ pulls, and nothing listens on the network for an instruction. See
 managedsoftwareupdate --checkonly -vv
 ```
 
-It resolves manifests, loads catalogs, checks every item and prints the result. Nothing is
-downloaded or installed. Note that the postflight script does not run in this mode.
+It resolves manifests, loads catalogs, checks every item and prints the result. No payload is
+downloaded or installed. Note that the preflight script still runs in this mode and the
+postflight script does not.
 
 ### Where are the logs?
 
@@ -182,10 +184,11 @@ top-level `installer_type` scalar (use `installer.type`) is dropped by `makecata
 
 ### Does anything validate my pkgsinfo?
 
-Barely. `makecatalogs` fails the run if a file cannot be deserialised at all, but it does not
-check that `name` or `version` are present, that an `installs` entry is well formed, that a
-`restart_action` value is spelled correctly, or that a version string is sane. Treat a green
-`makecatalogs` as "the YAML parsed", nothing more.
+Only a little. `makecatalogs` fails the run if a file cannot be deserialised, and warns about a
+missing `name` or `version`, a missing payload, a size mismatch and duplicate items. It does
+not check that an `installs` entry is well formed, that a `restart_action` value is spelled
+correctly, or that a version string is sane. Read the warnings; a run that finishes is not
+proof the pkgsinfo is right.
 
 ## Cimian and Munki
 
@@ -196,8 +199,9 @@ manifests, `managed_installs` and friends, conditional items, optional installs 
 self-service, blocking applications, force-install deadlines, preflight and postflight
 scripts, `site_default`. The differences that matter day to day:
 
-- **YAML, not plists**, and the directory is `pkgsinfo/` rather than `pkgsinfo` holding
-  plists.
+- **YAML, not plists**, in the same `pkgsinfo/` layout. The client can also read catalogs and
+  manifests published as plists that use Cimian's keys; see `RepoFormat` in
+  [Client Configuration](Client-Configuration).
 - **Windows installer types** — `msi`, `exe`, `msix`/`appx`, `nupkg`, `chocolatey`,
   `ps1`/`nopkg` — and Windows detection: `installs` entries of type `file`, `directory`,
   `msi`, `msix`, `appx`. There is no `plist`, `application` or `bundle` entry type.
@@ -206,8 +210,8 @@ scripts, `site_default`. The differences that matter day to day:
 - **No `receipts` array and no `uninstall_method`.** Removability is derived from what the
   pkgsinfo declares, and the client's own install record lives in the registry.
 - **Catalog precedence is highest-version-wins**, not the order the manifest lists catalogs.
-- **Conditions are their own expression language**, not NSPredicate, over a fixed fact set,
-  and cannot be nested.
+- **Conditions are their own expression language**, not NSPredicate, over built-in facts plus
+  any that your condition scripts add. Conditional items can be nested.
 - **Loop protection**, which Munki has no equivalent of.
 - **Absent:** repo plugins, request middleware, licence seat tracking, and a proxy setting.
 

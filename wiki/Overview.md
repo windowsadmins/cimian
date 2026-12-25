@@ -184,7 +184,8 @@ Step by step:
    lists are merged, and conditional blocks are evaluated once the full picture is known.
 3. **Catalog load.** Each named catalog is downloaded and merged into one map keyed by
    item name. Where the same name appears in several catalogs, **the highest version
-   wins** — catalog order is not a precedence.
+   wins** among those whose `installable_condition` the machine meets — catalog order
+   is not a precedence.
 4. **Status check.** Every item runs through a fixed cascade of detection gates and comes
    out as installed, pending, error or unknown, with a reason code.
 5. **Loop guard and dependencies.** A package that has demonstrably been looping is

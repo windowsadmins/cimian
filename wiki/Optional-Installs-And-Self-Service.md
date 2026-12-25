@@ -56,8 +56,11 @@ from:
 C:\ProgramData\ManagedInstalls\SelfServeManifest.yaml
 ```
 
-That file is written by Managed Software Center when the user clicks Install, Remove or
-Cancel. It is a small manifest of its own:
+Only the client writes that file; users can read it. When the user clicks Install, Remove or
+Cancel, Managed Software Center puts the choice in a request file under
+`C:\ProgramData\ManagedInstalls\selfservice\`, and the next run merges it into the manifest and
+deletes the request. Install and remove requests are accepted only for items the device is
+offered through `optional_installs`. The manifest is a small one of its own:
 
 ```yaml
 name: SelfServeManifest
@@ -71,7 +74,7 @@ An install request behaves as follows:
 
 - If the name matches an item the server offered as optional, that entry is **promoted in
   place** to an install for this run and every run after it.
-- If no manifest in the tree mentions the name at all, an install item is added outright.
+- If no manifest in the tree offers the name, the request is ignored.
 - If the name is only under `managed_updates`, the request is left alone as stale state —
   MSC never offers such an item.
 
@@ -134,11 +137,12 @@ back in its "not installed" state, so the user can install it again.
 ## Precedence: administrator intent always wins
 
 The merge classifies server-side actions as *presence-mandating* — `managed_installs`,
-`managed_uninstalls`, `default_installs`, `managed_profiles`, `managed_apps` — because each
-of those states that the item must be present or must be absent.
+`managed_uninstalls`, `managed_profiles`, `managed_apps` — because each of those states that
+the item must be present or must be absent. `default_installs` is not one of them: it only
+seeds a selection the user can later remove.
 
-- A user removal request for an item any manifest mandates is **logged and ignored**. The run
-  prints which action and which manifest blocked it.
+- A user removal request for an item any manifest mandates is **refused** and dropped. The run
+  log says which action and which manifest blocked it.
 - A user install request for an item already mandated is left alone; the managed install
   governs it.
 - `optional_installs` and `managed_updates` are deliberately *not* presence-mandating.
@@ -221,8 +225,8 @@ writes the result to `InstallInfo.yaml`. Later, the user clicks Remove; the name
 `managed_uninstalls`, the following run uninstalls the MSI and clears the entry, and Example
 App is back on the Software page as an offer.
 
-If an administrator later moves `ExampleApp` into `managed_installs`, any standing removal
-request for it is ignored from that point on and the software is reinstalled.
+If an administrator later moves `ExampleApp` into `managed_installs`, any removal request for
+it is refused from that point on and the software is reinstalled.
 
 ## Limitations
 

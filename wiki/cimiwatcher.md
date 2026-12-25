@@ -1,12 +1,13 @@
 # cimiwatcher
 
-`cimiwatcher` is the `CimianWatcher` Windows service. It watches two trigger
-files for changes and launches [managedsoftwareupdate](managedsoftwareupdate)
+`cimiwatcher` is the `CimianWatcher` Windows service. It watches for trigger
+files and launches [managedsoftwareupdate](managedsoftwareupdate)
 when one appears. Because the service runs as LocalSystem, a run it starts is
-already elevated — that is the whole point of it. Anything that can write a file
-into `C:\ProgramData\ManagedInstalls` can therefore start a managed software run
-without a UAC prompt, which is how Managed Software Center, `cimitrigger` and an
-MDM remediation script all do it.
+already elevated — that is the whole point of it. A standard user's tools ask for a
+run by writing a request file into `C:\ProgramData\ManagedInstalls\triggers\`,
+without a UAC prompt, which is how Managed Software Center and `cimitrigger` do it.
+An MDM remediation script, running as SYSTEM, writes a flag file in
+`ManagedInstalls` itself.
 
 The same executable is both the service and the command-line tool that manages
 it. Which one you get depends on how the process was started: launched by the
@@ -75,41 +76,52 @@ these subcommands when repairing an installation.
 
 ## Trigger files
 
-The watcher polls for exactly two files, both directly under
-`C:\ProgramData\ManagedInstalls`:
+The watcher polls two places under `C:\ProgramData\ManagedInstalls`:
 
-| File | Mode |
-|---|---|
-| `.cimian.bootstrap` | GUI |
-| `.cimian.headless` | headless |
+| File | Mode | Who writes it |
+|---|---|---|
+| `.cimian.bootstrap` | GUI | Administrators and SYSTEM |
+| `.cimian.headless` | headless | Administrators and SYSTEM |
+| `triggers\.cimian.bootstrap.<id>` | GUI | Managed Software Center, `cimitrigger`, `cimistatus` |
+| `triggers\.cimian.headless.<id>` | headless | `cimitrigger`, `cimistatus` |
 
 The poll interval is **10 seconds**. This is polling, not a filesystem change
 notification, so a trigger is picked up within 10 seconds rather than instantly,
 and a trigger written while the service is stopped is still found when it starts.
 
-A file fires a run when it is new, or when its last-write time has advanced past
-the value seen on the previous poll. Touching an existing trigger file is
-therefore enough to fire another run.
+A flag file at the root is honoured only when SYSTEM or the Administrators group
+owns it. It fires a run when it is new, or when its last-write time has advanced past
+the value the service last acted on. Touching an existing flag file is therefore
+enough to fire another run.
 
-Runs are serialised. If a run is already active when a trigger file is seen, the
-watcher leaves the file on disk untouched, so the next poll after the current run
-finishes picks it up. Nothing is queued and nothing is lost, but two triggers
-arriving during one run produce one further run, not two.
+In `triggers\`, each request is its own file and is acted on once. Each user has one
+place in the queue: the newest of that user's requests runs and the older ones are
+dropped. At least 20 seconds pass between the starts of two runs requested this way.
+
+Runs are serialised. If a run is already active when a trigger is seen, the
+watcher leaves the file on disk, so a poll after the current run finishes picks it
+up. Two writes to the same flag file during one run produce one further run, not
+two.
+
+Before it acts on any run request, the service checks and repairs the permissions on
+`ManagedInstalls`. While that fails, requests wait and the repair is retried every
+five minutes.
 
 When the watcher does consume a trigger, it **deletes the file before launching
 the engine**. Callers use that deletion as the acknowledgement that the trigger
-was accepted — both [cimitrigger](cimitrigger) and Managed Software Center poll
-for it.
+was taken — both [cimitrigger](cimitrigger) and Managed Software Center poll
+for it. A refused request is deleted too, and nothing runs; the reason is in the
+watcher log.
 
 ### The `Args:` line
 
-The trigger file's contents are normally ignored, and the watcher uses its own
-defaults. If any line in the file starts with `Args:` (case-insensitive), the
-rest of that line replaces the default arguments entirely, and the watcher does
-**not** launch `cimistatus` — a caller that specifies its own arguments is
-assumed to be managing its own UI.
+The rest of the trigger file is ignored, and the watcher uses its own defaults. If a
+line in the file starts with `Args:` (case-insensitive), the rest of that line
+replaces the default arguments entirely, and the watcher does **not** launch
+`cimistatus` — a caller that specifies its own arguments is assumed to be managing
+its own UI.
 
-This is how Managed Software Center asks for a check-only or install-only run
+This is how Managed Software Center asks for a check-only run or for particular items
 while reporting progress to its own window. To request a check-only run with
 verbose logging, write a file containing:
 
@@ -117,10 +129,17 @@ verbose logging, write a file containing:
 Args: --checkonly --show-status -vv --status-port 19848
 ```
 
-Only the first token match matters: the text after `Args:` is passed to
-`managedsoftwareupdate` as its whole command line, so it must be a valid argument
-string in its own right. There is no validation, and a malformed line produces a
-parse error from the engine, visible only in the logs.
+Only these arguments are accepted:
+
+| Argument | Condition |
+|---|---|
+| `--auto`, `-a`, `--checkonly`, `-c`, `--installonly`, `-i` | |
+| `--show-status`, `--quiet`, `-q`, `-v`, `-vv`, `-vvv` | |
+| `--status-port <n>` | a port from 1 to 65535 |
+| `--item <name>...` | given once, with at least one name |
+| `--no-preflight` | only together with `--item` |
+
+Anything else refuses the whole request. A request file over 64 KiB is refused too.
 
 ## GUI and headless behaviour
 
@@ -170,13 +189,15 @@ New-Item -Path 'C:\ProgramData\ManagedInstalls\.cimian.bootstrap' -ItemType File
 ```
 
 Use `.cimian.headless` instead if no user should see a window. To control the
-run's arguments, write the `Args:` line as the file's content:
+run's arguments, write the `Args:` line as the file's content, using only the
+arguments listed above:
 
 ```powershell
 Set-Content -Path 'C:\ProgramData\ManagedInstalls\.cimian.headless' -Value 'Args: --auto -vv'
 ```
 
-The remediation script runs as SYSTEM, which can write to that directory. The
+The remediation script runs as SYSTEM, which can write to that directory; a standard
+user cannot create these two files. The
 run itself starts within 10 seconds. See
 [Deploying Cimian With Intune](Deploying-Cimian-With-Intune).
 
@@ -213,16 +234,17 @@ cimiwatcher debug
 Then write a trigger file from another window and watch the console.
 
 **The trigger file stays on disk.** The watcher deletes a trigger file it
-accepts. A file that persists for more than a minute means either the service is
-not running, or a `managedsoftwareupdate` run is already active and the watcher
-is deliberately holding the trigger back. Check for a running engine process
+takes. A file that persists for more than a minute means the service is not
+running or is paused, a `managedsoftwareupdate` run is already active and the watcher
+is deliberately holding the trigger back, or the permissions on `ManagedInstalls`
+could not be secured. Check for a running engine process and read the watcher log
 before concluding the service is broken.
 
-**The file disappears but nothing installs.** The trigger worked; the engine ran
-and decided there was nothing to do, or failed. Look at the session logs rather
-than the watcher log — see [Logging](Logging).
+**The file disappears but nothing installs.** Check the watcher log for a refused
+request. If the run started, the engine decided there was nothing to do, or failed;
+look at the session logs — see [Logging](Logging).
 
-**Runs fire repeatedly.** Anything that rewrites the trigger file advances its
+**Runs fire repeatedly.** Anything that rewrites a root flag file advances its
 last-write time and fires another run. A scheduled task or configuration profile
 that recreates the file on a schedule will trigger a run every time.
 
@@ -233,8 +255,7 @@ that recreates the file on a schedule will trigger a run every time.
   default argument strings are fixed.
 - The `service` subcommand exists but is hidden and internal; the Service Control
   Manager passes it. Do not use it directly.
-- The watcher does not check whether the arguments in an `Args:` line are valid,
-  and it does not report the engine's exit code anywhere except its own log.
+- The watcher does not report the engine's exit code anywhere except its own log.
 
 ## See also
 

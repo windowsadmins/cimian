@@ -18,9 +18,8 @@ featured_items:
   - ExampleApp
 ```
 
-There is no `featured` key in pkgsinfo. Setting `featured: true` on a package does nothing —
-none of the tools that write or read a pkgsinfo have such a property, so it is silently
-dropped somewhere between authoring and the catalog and never reaches a device. If you have
+There is no `featured` key in pkgsinfo. Setting `featured: true` on a package does nothing:
+the client has no such property and ignores it. If you have
 inherited pkgsinfo files carrying it, they are inert; move the names into a manifest's
 `featured_items`.
 
@@ -53,8 +52,8 @@ there.
 
 A featured item appears twice on the Software page: once in a **Featured** grid above the
 main list, and once in the "All apps" grid below it. The Featured grid is hidden entirely
-when nothing is featured. The **Featured** promo tile beside the hero banner filters the page
-to the featured set.
+when nothing is featured, and while a single category is selected. The **Featured** promo tile
+beside the hero banner scrolls the page to that grid.
 
 Tiles in the Featured grid are ordinary item tiles — same icon, name and Install/Remove
 button. Nothing about the item's status, ordering elsewhere, or install behaviour changes.

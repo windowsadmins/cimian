@@ -16,7 +16,7 @@ The same ordering is used for:
 - a `check.registry.version` or `check.file.version` sub-check
 - the managed-install receipt against the catalog version
 - picking a winner when two catalogs both carry an item — **highest version wins, not
-  catalog order**
+  catalog order**, among entries whose `installable_condition` the machine treats alike
 - deciding whether the running client is already at or above the catalog's client version
 
 The result is a three-way answer. Throughout the client, `compare(catalog, installed) > 0`
@@ -24,7 +24,8 @@ means "an update is needed"; `0` or `-1` means "no update". Equal therefore mean
 
 Requirements expressed with `minimum_os_version` and `maximum_os_version` are evaluated
 against the Windows version with a separate, Windows-aware comparison and do not follow the
-rules below.
+rules below. `minimum_cimian_version` also uses its own comparison against the running
+client version.
 
 ## The algorithm
 
