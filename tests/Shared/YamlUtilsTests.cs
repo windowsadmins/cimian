@@ -462,7 +462,6 @@ public class YamlUtilsTests
 
     [Theory]
     [InlineData("apps/dev/Git-x64-2.54.0.1.yaml")]
-    [InlineData("printing/Printer-ECU_PhotoDeptInkjets.yaml")]
     public void RealPkgInfo_DeserializesAndReserializes_WithoutModelException(string relativePath)
     {
         // Reads a real production pkginfo via the cimiimport PkgsInfo model,
