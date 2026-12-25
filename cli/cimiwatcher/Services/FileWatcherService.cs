@@ -369,6 +369,14 @@ public class FileWatcherService : BackgroundService
         }
     }
 
+    /// <summary>
+    /// The bootstrap mode flag is left on disk: the client reads it to know the run is a
+    /// bootstrap run, and deletes it once one succeeds. Its change time stops it re-firing.
+    /// </summary>
+    internal static bool KeepsFlag(string flagFile, string content) =>
+        string.Equals(flagFile, BootstrapFlagFile, StringComparison.OrdinalIgnoreCase)
+        && TriggerRequests.IsBootstrapModeFlag(content);
+
     private async Task TriggerBootstrapUpdateAsync(string flagFile, string updateType, bool withGUI,
         bool requireTrustedOwner, CancellationToken cancellationToken)
     {
@@ -432,7 +440,11 @@ public class FileWatcherService : BackgroundService
         // If we wait until after MSU finishes, MSC's 30s timeout expires and throws.
         try
         {
-            if (File.Exists(flagFile))
+            if (!rejected && KeepsFlag(flagFile, content!))
+            {
+                _logger.LogInformation("Bootstrap mode is set; leaving the flag file for the run");
+            }
+            else if (File.Exists(flagFile))
             {
                 File.Delete(flagFile);
                 _logger.LogInformation("Consumed {UpdateType} flag file (acknowledged)", updateType);

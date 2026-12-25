@@ -85,11 +85,12 @@ narrow or replace it. Any `Catalogs` set in the client's `Config.yaml` are part 
 well. If the set is empty, the client falls back to a single catalog named `Production`.
 
 Every catalog in the accumulated set is downloaded from `{SoftwareRepoURL}/catalogs/<name>.yaml`
-and saved to `C:\ProgramData\ManagedInstalls\catalogs\<name>.yaml`. The client empties that
-directory, and the `manifests` directory beside it, at the start of every run, so nothing
-carries over from a previous run. If a catalog download fails — 404, auth failure, network
-error — the client logs a warning, finds no local copy, and carries on with that catalog
-contributing no items. Items that only that catalog would have supplied are skipped for the
+and saved to `C:\ProgramData\ManagedInstalls\catalogs\<name>.yaml`. The client keeps that
+directory's previous copies until a new download replaces them, and removes catalogs that are no
+longer configured once every download succeeds. The `manifests` directory beside it is emptied at
+the start of every run. If a catalog download fails — 404, auth failure, network error, or a
+response that is not a catalog — the client logs a warning and uses the previous copy; with no
+previous copy that catalog contributes no items. Items that only that catalog would have supplied are skipped for the
 run as not found in any catalog.
 
 ## When the same item is in two catalogs

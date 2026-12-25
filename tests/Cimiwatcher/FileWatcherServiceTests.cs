@@ -2,6 +2,8 @@ using System.ServiceProcess;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Xunit;
+using Cimian.Core;
+using Cimian.Core.Services;
 using Cimian.CLI.Cimiwatcher.Services;
 
 namespace Cimian.Tests.Cimiwatcher;
@@ -47,6 +49,18 @@ public class FileWatcherServiceTests
         // Once secured, requests flow without repairing on every poll.
         Assert.True(service.EnsurePermissions(start.AddMinutes(7)));
         Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public void BootstrapModeFlag_IsLeftForTheRun_OtherRequestsAreConsumed()
+    {
+        var root = CimianPaths.BootstrapFlagFile;
+        var marker = $"{TriggerRequests.BootstrapModeMarker} 2026-01-01T00:00:00\n";
+
+        Assert.True(FileWatcherService.KeepsFlag(root, marker));
+        Assert.False(FileWatcherService.KeepsFlag(root, ""));
+        Assert.False(FileWatcherService.KeepsFlag(root, "Args: --auto --checkonly"));
+        Assert.False(FileWatcherService.KeepsFlag(CimianPaths.HeadlessFlagFile, marker));
     }
 
     [Fact]

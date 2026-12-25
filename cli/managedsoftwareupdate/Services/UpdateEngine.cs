@@ -492,7 +492,12 @@ public class UpdateEngine : IDisposable
                 x => (x.Reason, x.Cause, x.InstalledVersion, x.WasUpdate, x.PendingRestart));
 
             // AutoRemove: queue uninstall for packages installed by Cimian but no longer in any manifest
-            if (_config.AutoRemove)
+            if (_manifestService.FetchFailed && (_config.AutoRemove || _config.UsageStaleUninstallEnabled))
+            {
+                LogInfo("A manifest could not be fetched - skipping automatic removals this run");
+            }
+
+            if (_config.AutoRemove && !_manifestService.FetchFailed)
             {
                 var autoRemoveItems = IdentifyAutoRemoveItems(manifestItems, catalogMap);
                 if (autoRemoveItems.Count > 0)
@@ -513,7 +518,7 @@ public class UpdateEngine : IDisposable
             // dependency walker — and placed before the downstream filters so
             // install_window / blocking_applications / unattended gating apply
             // to these uninstalls the same as any other.
-            if (_config.UsageStaleUninstallEnabled)
+            if (_config.UsageStaleUninstallEnabled && !_manifestService.FetchFailed)
             {
                 // Resolved here rather than in the constructor: preflight can
                 // reload _config, and the source's lazy snapshot should reflect
@@ -744,6 +749,8 @@ public class UpdateEngine : IDisposable
             {
                 LogInfo($"{blockedItems.Count} item(s) deferred while blocking applications are running");
             }
+
+            DeferForDiskSpace(toInstall, toUpdate);
 
             // Auto mode + active user: restrict to items that can run silently
             // without disrupting the session. An item is eligible only if it is
@@ -2385,6 +2392,13 @@ public class UpdateEngine : IDisposable
                     continue;
                 }
 
+                if (_diskDeferred.Contains(depItem.Name))
+                {
+                    ConsoleLogger.Error($"Required dependency deferred for disk space: {depName} (for {itemName})");
+                    outcomes.Add(CatalogService.RequirementFailureOutcome(item, dep, DateTime.UtcNow));
+                    return false;
+                }
+
                 // Download the dependency if not already downloaded
                 if (!downloadedPaths.ContainsKey(depItem.Name))
                 {
@@ -2583,7 +2597,7 @@ public class UpdateEngine : IDisposable
             if (_catalogMap.TryGetValue(updateKey, out var updateItem))
             {
                 var status = _statusService.CheckStatus(updateItem, "install", _config.CachePath);
-                if (status.NeedsAction)
+                if (status.NeedsAction && !_diskDeferred.Contains(updateItem.Name))
                 {
                     // Download the update item if not already downloaded
                     if (!downloadedPaths.ContainsKey(updateItem.Name))
@@ -2604,7 +2618,9 @@ public class UpdateEngine : IDisposable
                 }
                 else
                 {
-                    LogDetail($"Update item {updateItemName} doesn't need action: {status.Reason}");
+                    LogDetail(status.NeedsAction
+                        ? $"Update item {updateItemName} deferred for disk space"
+                        : $"Update item {updateItemName} doesn't need action: {status.Reason}");
                 }
             }
         }
@@ -2756,16 +2772,25 @@ public class UpdateEngine : IDisposable
         return outcomes;
     }
 
+    /// <summary>Whether a cached catalog is kept for this run: only SYSTEM and Administrators can change it.</summary>
+    internal Func<string, bool> TrustCachedCatalog { get; set; } =
+        path => ManagedInstallsSecurity.IsSafeToExecute(path, out _);
+
     private void CleanManifestsAndCatalogsPreRun()
     {
         try
         {
             // Empty the folder rather than recreate it, so it keeps the permissions repair's
             // SYSTEM and Administrators only ACL: a user able to open a catalog could hold it.
+            // Cached catalogs that only an administrator could have written stay, so a failed
+            // download has a previous copy to fall back to.
             if (Directory.Exists(_config.CatalogsPath))
             {
                 foreach (var entry in new DirectoryInfo(_config.CatalogsPath).EnumerateFileSystemInfos())
                 {
+                    if (entry is FileInfo file && (file.Attributes & FileAttributes.ReparsePoint) == 0
+                        && file.Extension.Equals(".yaml", StringComparison.OrdinalIgnoreCase)
+                        && TrustCachedCatalog(file.FullName)) continue;
                     if (entry is DirectoryInfo dir && (dir.Attributes & FileAttributes.ReparsePoint) == 0) dir.Delete(true);
                     else entry.Delete();
                 }
@@ -3477,6 +3502,37 @@ public class UpdateEngine : IDisposable
     /// so the reported status can say "Pending" with a reason instead of defaulting to
     /// "Installed".
     /// </summary>
+    // Items deferred for disk space, so a dependency or update_for pass does not install them anyway.
+    private readonly HashSet<string> _diskDeferred = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Defers installs and updates that need more room than the disk has: twice installer.size,
+    /// which is in bytes.
+    /// </summary>
+    internal void DeferForDiskSpace(List<CatalogItem> toInstall, List<CatalogItem> toUpdate)
+    {
+        foreach (var list in new[] { toInstall, toUpdate })
+        {
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                var item = list[i];
+                var size = item.Installer.Size ?? 0;
+                if (StatusService.HasSufficientDiskSpace(size, null, out var available)) continue;
+
+                var reason = $"Insufficient disk space (installer is {size / (1024 * 1024)}MB, needs twice that free, have {available / (1024 * 1024)}MB)";
+                LogInfo($"Deferred: {item.Name} v{item.Version} ({reason})");
+                _sessionLogger?.LogStatusCheck(
+                    item.Name, item.Version, "deferred",
+                    reason,
+                    Cimian.Core.Models.StatusReasonCode.DiskSpace,
+                    Cimian.Core.Models.DetectionMethod.None, null, true);
+                RecordDeferral(item, list, toInstall, toUpdate, reason, Cimian.Core.Models.StatusReasonCode.DiskSpace);
+                _diskDeferred.Add(item.Name);
+                list.RemoveAt(i);
+            }
+        }
+    }
+
     private void RecordDeferral(
         CatalogItem item,
         List<CatalogItem> list,

@@ -84,8 +84,9 @@ service start, on every 10-second poll when the machine is idle, and immediately
 after any flag-triggered run finishes. See [Updating Cimian](Updating-Cimian).
 
 `.cimian.bootstrap` at the root does double duty: it is both the GUI trigger file and the
-persistent bootstrap-mode flag. Because the service deletes it before launching
-the client, a service-triggered run does not see itself as a bootstrap run.
+persistent bootstrap-mode flag. The service leaves a flag written by
+`--set-bootstrap-mode` in place, so that run is a bootstrap run; any other flag is
+deleted before the client starts.
 
 ## On-demand runs
 
@@ -157,8 +158,8 @@ In order:
 2. Drain package-script output stranded by a previous interrupted run.
 3. Check for administrative rights; abort if absent.
 4. Create the working directories and normalise their casing.
-5. Empty the local `catalogs` and `manifests` directories, so nothing from a previous run
-   is reused.
+5. Empty the local `manifests` directory, and remove anything in `catalogs` that is not a
+   cached catalog only administrators can change.
 6. Run the preflight script, then reload configuration and rebuild the repository
    clients, because preflight may have rewritten `SoftwareRepoURL` or
    `ClientIdentifier`. See [Preflight and Postflight Scripts](Preflight-And-Postflight-Scripts).

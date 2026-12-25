@@ -111,7 +111,9 @@ When the watcher does consume a trigger, it **deletes the file before launching
 the engine**. Callers use that deletion as the acknowledgement that the trigger
 was taken — both [cimitrigger](cimitrigger) and Managed Software Center poll
 for it. A refused request is deleted too, and nothing runs; the reason is in the
-watcher log.
+watcher log. The one file left in place is the bootstrap-mode flag written by
+`managedsoftwareupdate --set-bootstrap-mode`: it starts one run, and the client deletes it
+after a successful bootstrap session.
 
 ### The `Args:` line
 

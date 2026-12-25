@@ -136,10 +136,10 @@ During the actual install of each item, a second, recursive algorithm runs:
    downloaded and installed the same way. **A failed patch is a warning only** and does not fail
    the parent.
 
-So the ordering guarantee is: **dependencies before the item.** An update that the walk pulls in
-runs after the item succeeds, but a patch already queued for the run keeps its place in the run
-list, which can be ahead of a base product that is only being updated. If a patch must never run
-first, also name the base product in the patch's `requires`.
+So the ordering guarantee is: **dependencies before the item, and the item before its patches.**
+An update that the walk pulls in runs after the item succeeds, and a patch already queued for the
+run is moved behind a base product that is in the same run. A base product that itself `requires`
+the patch keeps that order.
 
 There is no ordering guarantee *between* two entries in the same `requires` list beyond the order
 you wrote them in, and none at all between unrelated items.
