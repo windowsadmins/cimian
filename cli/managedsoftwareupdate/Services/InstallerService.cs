@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Cimian.CLI.managedsoftwareupdate.Models;
@@ -218,6 +219,48 @@ public class InstallerService
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Applies PkgRequireSignature to a .pkg before it is installed. With the setting on, the
+    /// package must carry a signature that verifies, from a signer named in PkgAllowedSigners;
+    /// with no signer named, nothing passes. With it off the result is only logged.
+    /// </summary>
+    internal (bool Allowed, string Error) CheckPkgSignature(string itemName, string packagePath,
+        X509Certificate2Collection? trustedRoots = null)
+    {
+        var required = _config.PkgRequireSignature;
+        var signers = _config.PkgAllowedSigners;
+
+        if (required && signers.Count == 0)
+        {
+            const string error = "Package signature required but PkgAllowedSigners names no signer, so no package can be accepted";
+            ConsoleLogger.Error(error);
+            _sessionLogger?.Log("ERROR", $"{itemName}: {error}");
+            return (false, error);
+        }
+
+        var (valid, details) = PkgSignatureVerifier.Verify(packagePath, signers.Count > 0 ? signers : null, trustedRoots);
+        if (valid)
+        {
+            ConsoleLogger.Success($"✓ Signature verified: {details}");
+            _sessionLogger?.Log("INFO", $"Signature verified for {itemName}: {details}");
+            return (true, string.Empty);
+        }
+
+        if (!required)
+        {
+            // Most packages are unsigned where nothing asks for a signature, so this is not a warning.
+            ConsoleLogger.Detail($"Signature not verified: {details}");
+            _sessionLogger?.Log("INFO", $"Signature not verified for {itemName}: {details}");
+            return (true, string.Empty);
+        }
+
+        ConsoleLogger.Warn($"⚠ Signature verification failed: {details}");
+        _sessionLogger?.Log("WARN", $"Signature verification failed for {itemName}: {details}");
+        var failure = $"Package signature verification required but failed: {details}";
+        ConsoleLogger.Error(failure);
+        return (false, failure);
     }
 
     /// <summary>
@@ -445,34 +488,13 @@ public class InstallerService
                 // Don't fail - let sbin-installer handle it (it may have its own logic)
             }
 
-            // Verify package signature if signature info is present
-            if (buildInfo.Signature != null)
-            {
-                var (signatureValid, signatureDetails) = VerifyPkgSignature(packagePath, buildInfo);
-                if (signatureValid)
-                {
-                    ConsoleLogger.Success($"✓ Signature verified: {signatureDetails}");
-                    _sessionLogger?.Log("INFO", $"Signature verified for {item.Name}: {signatureDetails}");
-                }
-                else
-                {
-                    ConsoleLogger.Warn($"⚠ Signature verification failed: {signatureDetails}");
-                    _sessionLogger?.Log("WARN", $"Signature verification failed for {item.Name}: {signatureDetails}");
-                    
-                    // Check if signature is required by config
-                    if (_config?.PkgRequireSignature == true)
-                    {
-                        var error = $"Package signature verification required but failed: {signatureDetails}";
-                        ConsoleLogger.Error(error);
-                        return (false, error);
-                    }
-                }
-            }
-            else
-            {
-                ConsoleLogger.Detail("Package is unsigned");
-                _sessionLogger?.Log("INFO", $"Package {item.Name} is unsigned");
-            }
+        }
+
+        var (allowed, signatureError) = CheckPkgSignature(item.Name, packagePath);
+        if (!allowed)
+        {
+            _sessionLogger?.LogInstall(item.Name, item.Version, "install", "failed", signatureError);
+            return (false, signatureError);
         }
 
         // Execute sbin-installer
@@ -2581,123 +2603,6 @@ exit 0
         catch
         {
             return true; // Assume needs update on error
-        }
-    }
-
-    /// <summary>
-    /// Verifies the signature of a .pkg package.
-    /// Matches Go: extract.VerifyPkgSignature()
-    /// </summary>
-    private (bool Valid, string Details) VerifyPkgSignature(string packagePath, PkgBuildInfo buildInfo)
-    {
-        if (buildInfo.Signature == null)
-        {
-            return (false, "Package is not signed");
-        }
-
-        var signature = buildInfo.Signature;
-        var issues = new List<string>();
-
-        // 1. Verify certificate validity (date range)
-        var certificateValid = VerifyCertificateValidity(signature.Certificate);
-        if (!certificateValid)
-        {
-            issues.Add("certificate expired or not yet valid");
-        }
-
-        // 2. Calculate package hash (excluding build-info.yaml)
-        var (calculatedHash, hashError) = CalculatePkgPackageHash(packagePath);
-        if (hashError != null)
-        {
-            return (false, $"Failed to calculate package hash: {hashError}");
-        }
-
-        // 3. Verify hash matches
-        var expectedHash = signature.PackageHash?.Replace("sha256:", "") ?? "";
-        var hashValid = string.Equals(calculatedHash, expectedHash, StringComparison.OrdinalIgnoreCase);
-        if (!hashValid)
-        {
-            issues.Add("hash mismatch - package may have been tampered with");
-        }
-
-        // 4. Verify signature (simplified - checks hash, not full crypto verification)
-        var signatureValid = !string.IsNullOrEmpty(signature.SignedHash);
-        if (!signatureValid)
-        {
-            issues.Add("signature missing");
-        }
-
-        var valid = certificateValid && hashValid && signatureValid;
-
-        if (valid)
-        {
-            return (true, $"Signature valid, signed by {signature.Certificate?.Subject ?? "unknown"}");
-        }
-        else
-        {
-            return (false, $"Signature verification failed: {string.Join(", ", issues)}");
-        }
-    }
-
-    /// <summary>
-    /// Verifies certificate validity based on date range.
-    /// </summary>
-    private bool VerifyCertificateValidity(PkgCertificateInfo? certificate)
-    {
-        if (certificate == null) return false;
-        
-        var now = DateTime.UtcNow;
-        
-        // Parse NotBefore
-        if (!string.IsNullOrEmpty(certificate.NotBefore) && 
-            DateTime.TryParse(certificate.NotBefore, out var notBefore))
-        {
-            if (now < notBefore) return false;
-        }
-        
-        // Parse NotAfter
-        if (!string.IsNullOrEmpty(certificate.NotAfter) && 
-            DateTime.TryParse(certificate.NotAfter, out var notAfter))
-        {
-            if (now > notAfter) return false;
-        }
-        
-        return true;
-    }
-
-    /// <summary>
-    /// Calculates SHA256 hash of package contents, excluding build-info.yaml.
-    /// Matches Go: calculatePkgPackageHash()
-    /// </summary>
-    private (string Hash, string? Error) CalculatePkgPackageHash(string packagePath)
-    {
-        try
-        {
-            using var archive = ZipFile.OpenRead(packagePath);
-            var fileHashes = new List<string>();
-
-            foreach (var entry in archive.Entries.OrderBy(e => e.FullName))
-            {
-                if (entry.FullName.EndsWith("/")) continue; // Skip directories
-                if (entry.Name == "build-info.yaml") continue; // Skip signature file
-
-                using var stream = entry.Open();
-                using var sha256 = SHA256.Create();
-                var hash = sha256.ComputeHash(stream);
-                fileHashes.Add($"{entry.FullName}:{Convert.ToHexString(hash).ToLowerInvariant()}");
-            }
-
-            // Combine all file hashes
-            using var finalSha = SHA256.Create();
-            var combined = string.Join("\n", fileHashes);
-            var combinedBytes = Encoding.UTF8.GetBytes(combined);
-            var finalHash = finalSha.ComputeHash(combinedBytes);
-
-            return (Convert.ToHexString(finalHash).ToLowerInvariant(), null);
-        }
-        catch (Exception ex)
-        {
-            return ("", ex.Message);
         }
     }
 }
