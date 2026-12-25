@@ -91,10 +91,10 @@ requesting it, while doing nothing else at all.
 ## The pkgsinfo-level keys
 
 `makepkginfo`'s pkgsinfo model has `managed_profiles` and `managed_apps` fields, though no
-command-line option sets them. In a **pkgsinfo** file those fields go no further:
-`makecatalogs` does not carry them into a catalog, and the client's
-catalog model has no such field. A pkgsinfo carrying them is valid and the keys are dropped
-in transit.
+command-line option sets them. In a **pkgsinfo** file those fields do nothing:
+`makecatalogs` carries them into the catalog as it does any other key it does not know,
+but the client's catalog model has no such field. A pkgsinfo carrying them is valid and
+the keys have no effect.
 
 ## Common misconceptions
 

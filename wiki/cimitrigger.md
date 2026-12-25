@@ -52,12 +52,12 @@ is `--force`, as above.
 ## How a trigger reaches the engine
 
 `cimitrigger` does not start `managedsoftwareupdate` itself on the normal path.
-It writes a trigger file that the `CimianWatcher` service is polling for:
+It writes a request file into a folder that the `CimianWatcher` service is polling:
 
 | Command | Trigger file |
 |---|---|
-| `gui` | `C:\ProgramData\ManagedInstalls\.cimian.bootstrap` |
-| `headless` | `C:\ProgramData\ManagedInstalls\.cimian.headless` |
+| `gui` | `C:\ProgramData\ManagedInstalls\triggers\.cimian.bootstrap.<id>` |
+| `headless` | `C:\ProgramData\ManagedInstalls\triggers\.cimian.headless.<id>` |
 
 The file body is three lines — a timestamp, the mode (`GUI` or `headless`), and
 `Triggered by: cimitrigger CLI`. It carries no arguments, so the service uses its
@@ -77,16 +77,16 @@ copy that ended up in Session 0 cannot be seen by anyone, so it is killed and th
 run is redone through direct elevation. Otherwise the window is brought forward
 in the user's session.
 
-Note that `.cimian.bootstrap` has a second, unrelated meaning: its presence also
-puts the *next* run into bootstrap mode. Because the watcher deletes the file
-before launching the engine, a run triggered this way does not see itself as a
+The name `.cimian.bootstrap` has a second, unrelated meaning at the root of
+`ManagedInstalls`: its presence there puts the *next* run into bootstrap mode. A
+request file in `triggers\` does not, so a run triggered this way is not a
 bootstrap run. See [Bootstrapping With Cimian](Bootstrapping-With-Cimian).
 
 ## Relationship to cimiwatcher
 
 `cimitrigger` is a client of the service and does nothing the service could not
-be asked to do another way. Writing either trigger file with any tool has exactly
-the same effect — which is how an MDM triggers a run, since it can deliver a
+be asked to do another way. An administrator or SYSTEM can write either flag file at
+the root of `ManagedInstalls` with any tool — which is how an MDM triggers a run, since it can deliver a
 remediation script but cannot easily run an interactive command. `cimitrigger`
 adds the acknowledgement wait, the session-0 correction, and the direct-elevation
 fallback.
@@ -112,7 +112,7 @@ to find out which link in the chain is broken:
 
 1. Whether the current process has administrative privileges.
 2. Whether the `CimianWatcher` service exists and is running.
-3. Whether `C:\ProgramData\ManagedInstalls` exists and is writable.
+3. Whether the `triggers` folder under `C:\ProgramData\ManagedInstalls` is writable.
 4. Whether `managedsoftwareupdate.exe`, `cimiwatcher.exe` and `cimistatus.exe`
    are present.
 5. Whether a test trigger file can be created and read back.
@@ -139,20 +139,21 @@ sc start CimianWatcher
 If the service does not exist at all, the Cimian installation is incomplete —
 see [Installing Cimian](Installing-Cimian).
 
-**The trigger file cannot be written.** `cimitrigger` must be able to create a
-file in `C:\ProgramData\ManagedInstalls`. Run it from an elevated prompt. If the
-file cannot be written, no trigger is ever delivered.
+**The request file cannot be written.** `cimitrigger` must be able to create a
+file in `C:\ProgramData\ManagedInstalls\triggers\`, which a standard user can do
+on a correctly installed client. If it cannot, run
+`managedsoftwareupdate --repair-permissions` from an elevated prompt.
 
 **A run is already in progress.** Only one `managedsoftwareupdate` may run at a
 time, and the service serialises its own triggers. If a run is active, the
-service leaves the trigger file on disk and consumes it when the current run
-finishes — so the trigger is not lost, but `cimitrigger` will time out after 15
-seconds and fall back to direct elevation, which then fails its own
+service leaves the request file on disk, but `cimitrigger` times out after 15
+seconds, removes it and falls back to direct elevation, which then fails its own
 single-instance check. Wait for the first run to end.
 
-**The trigger file is still on disk.** If
-`C:\ProgramData\ManagedInstalls\.cimian.bootstrap` or `.cimian.headless` is still
-present a minute after a trigger, the service is not polling. Check the service
+**A trigger file is still on disk.** If a request file in
+`C:\ProgramData\ManagedInstalls\triggers\`, or a `.cimian.bootstrap` or
+`.cimian.headless` flag at the root, is still present a minute after it was written
+and no run is active, the service is not taking requests. Check the service
 log at `C:\ProgramData\ManagedInstalls\logs\cimiwatcher<yyyyMMdd>.log` and the Windows
 Application event log:
 
@@ -185,12 +186,13 @@ PowerShell -Command "Start-Process -FilePath 'C:\Program Files\Cimian\managedsof
 
 - `cimitrigger` has no options of its own — no verbosity flag, no timeout
   override, no way to pass arguments through to `managedsoftwareupdate`. To
-  control the engine's arguments, write the trigger file yourself with an
-  `Args:` line; see [cimiwatcher](cimiwatcher).
+  control the engine's arguments, write the flag file yourself, elevated, with an
+  `Args:` line; see [cimiwatcher](cimiwatcher#the-args-line) for the accepted
+  arguments.
 - The 15-second acknowledgement window is fixed and cannot be configured. It is
   longer than the service's 10-second poll interval, so a healthy service always
   answers in time.
-- `debug` writes a real trigger file to the real path. On a machine with a
+- `debug` writes a real request file into the real `triggers` folder. On a machine with a
   working service, running `cimitrigger debug` will start an update.
 
 ## See also

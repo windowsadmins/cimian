@@ -170,9 +170,10 @@ unreliable:
 The first fallback never runs when the entry declares a ProductCode or UpgradeCode. **Declared
 codes are authoritative**, and the item-name search is deliberately disabled in their presence, so
 a stale GUID fails rather than being papered over by a name match. Only an explicit entry
-`display_name` relaxes that. Name matching is also one-directional — a
-registry `DisplayName` that contains your search string counts, but not the reverse — so
-`Example Vendor Suite Reader` will never be mistaken for `Example Vendor Suite`.
+`display_name` relaxes that. Name matching takes an exact match first, then any
+registry `DisplayName` that contains your search string, but not the reverse. A search for
+`Example Vendor Suite` can therefore match `Example Vendor Suite Reader` when the suite itself
+is absent, so make an entry's `display_name` specific enough.
 
 ## 5. Do not use `type: file` for bundle components
 
@@ -200,7 +201,7 @@ Ranked fixes:
 
 1. **Use the MSI ProductCode alone.** The registry `DisplayVersion` matches the bundle version, so
    the comparison is correct. Drop the file entry. This is the right answer.
-2. **Provide a hash** on the file entry. When the hash matches, it is authoritative and the version
+2. **Provide a hash** (`md5checksum`) on the file entry. When the hash matches, it is authoritative and the version
    mismatch becomes informational. But hashes break on every patch, so this trades one maintenance
    burden for another.
 3. **Pin the file entry's `version:` to the component's real `FileVersion`.** It works, but the
@@ -251,12 +252,18 @@ stamps them.
 
 ## 7. Removal
 
-An item with `installer.type: exe` is removable by default: with no `uninstaller:` block declared,
-the client resolves the product's own uninstaller from the Windows uninstall registry, preferring
-`QuietUninstallString`, and infers a silent switch when the string is not already quiet. For a
-Burn bundle that means it invokes the bundle's own uninstall path.
+An item with `installer.type: exe` is removable by default. What runs with no `uninstaller:`
+block depends on the `installs` array:
 
-The inferred switch is a guess. When you know the vendor's switches, declare them:
+- With a `type: msi` entry that has a `product_code`, as in section 3, the client runs
+  `msiexec /x` on that ProductCode. That removes the main MSI, not the bundle, so the bundle's
+  registration and prerequisites can be left behind.
+- Without one, the client resolves the product's own uninstaller from the Windows uninstall
+  registry by `display_name` (or `name`), preferring `QuietUninstallString`, and infers a silent
+  switch when the string is not already quiet. The inferred switch is a guess: `/S`, or the Inno
+  Setup switches for an `unins000.exe`.
+
+To remove the whole bundle, declare its uninstaller and switches:
 
 ```yaml
 uninstaller:

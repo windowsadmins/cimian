@@ -66,17 +66,15 @@ both run, in that order, as one script.
 | `postinstall*.ps1` | after the payload is written | `CimianPostinstall` |
 | `uninstall*.ps1` | on uninstall | `CimianUninstall` |
 
-Only `.ps1` is recognised on the MSI path. The `.nupkg` path matches the exact
-name `uninstall.ps1` rather than the glob, and additionally process `.psm1`, `.psd1`,
-`.sh`, `.cmd` and `.bat` files for placeholder substitution.
+Only `.ps1` is recognised. The `.nupkg` path matches the exact name `uninstall.ps1` rather
+than the `uninstall*.ps1` glob.
 
 A non-zero exit from a preinstall or postinstall script fails the MSI. That is deliberate:
 a package that reports success while its script failed produces an item that installchecks
 refute on every subsequent run.
 
 Each script's output is written to `%ProgramData%\ManagedInstalls\logs\packages\<ProductName>\`
-as `preinstall.log`, `postinstall.log` or `uninstall.log`, and the first 200 lines are also
-echoed into the MSI log.
+as `preinstall.log`, `postinstall.log` or `uninstall.log`. It is not copied into the MSI log.
 
 ### Variables available to scripts
 
@@ -98,9 +96,9 @@ open has the replacement deferred to the next reboot while the receipt advances 
 Which one you get is decided by `install_location`, and the difference matters at install
 time.
 
-**Copy-type** — `install_location` is set. `cimipkg` resolves it against the well-known MSI
-folders (`ProgramFiles64Folder`, `CommonAppDataFolder` and so on), and the payload is
-installed there as real, tracked MSI components. The files stay on disk; uninstalling the
+**Copy-type** — `install_location` is set. Use a path under `%ProgramFiles%` or
+`%ProgramData%`, the two locations `cimipkg` maps to MSI folders (`ProgramFiles64Folder` and
+`CommonAppDataFolder`). The payload is installed there as real, tracked MSI components. The files stay on disk; uninstalling the
 package removes them. Use this for scripts, configuration, fonts, add-ons — anything where
 the payload *is* the product.
 
@@ -138,7 +136,7 @@ a typo costs you the setting with no error.
 | `identifier` | string | — | Required. Reverse-domain id. Seeds the deterministic MSI UpgradeCode, names the cabinet, and becomes the nuspec id. Changing it changes the UpgradeCode. |
 | `developer` | string | none | MSI `Manufacturer` (falls back to `Unknown`) and nuspec authors. |
 | `description` | string | none | MSI `ARPCOMMENTS` and nuspec description. |
-| `installer_type` | string | none | `msi`, `exe`, or any other token. Selects Chocolatey install/uninstall defaults for `--nupkg`. Lower-cased; unrecognised values are treated as `exe` for argument defaults. |
+| `installer_type` | string | none | `msi`, `exe`, or any other token. Selects Chocolatey install/uninstall defaults for `--nupkg`. Lower-cased; when unset it is treated as `exe`, and any other value gets `/S`. |
 | `url` | string | none | MSI `ARPURLINFOABOUT` and nuspec projectUrl. |
 | `copyright` | string | none | nuspec copyright only. |
 | `license` | string | none | nuspec licenseUrl only. |
@@ -160,15 +158,16 @@ a typo costs you the setting with no error.
 | `valid_exit_codes` | string | `0,3010` | `--nupkg` only. Comma-separated. |
 | `software_detection` | string | none | `--nupkg` only. Uninstall matches registry `DisplayName -like "*value*"` in both Uninstall hives. |
 | `override_uninstall_script` | bool | `false` | `--nupkg` only. Uses `scripts\uninstall.ps1` verbatim instead of the generated uninstall body. |
-| `postinstall_action` | string | none | Accepted values `logout`, `restart`, `reboot`, `shutdown`, `none`. **Emits a log line only — no action is performed.** |
+| `postinstall_action` | string | none | Accepted values `logout`, `restart`, `reboot`, `shutdown`, `none`. **No action is performed:** `--nupkg` emits a log line, and the MSI ignores the key. |
 | `icon` | string | none | nuspec iconUrl only. Not used for the MSI or for Managed Software Center icons. |
 | `category` | string | none | **Accepted and never read.** |
 | `minimum_os_version` | string | none | **Accepted and never read.** |
 | `blocking_applications` | list of string | none | **Accepted and never read.** Blocking applications belong in the pkgsinfo — see [Blocking Applications](Blocking-Applications). |
 
 Default `install_arguments` when unset: `/qn /norestart ALLUSERS=1` for `installer_type: msi`,
-`/S /silent` for `exe`, `/S` otherwise. Default `uninstall_arguments`: `/qn /norestart` for
-`msi`, `/S /silent /uninstall` for `exe`, `/S` otherwise.
+`/S /silent` for `exe` or no `installer_type`, `/S` otherwise. Default `uninstall_arguments`:
+`/qn /norestart` for `msi`, `/S /silent /uninstall` for `exe` or no `installer_type`, `/S`
+otherwise.
 
 Every MSI also carries `CIMIAN_PKG_IDENTIFIER`, `CIMIAN_PKG_FULL_VERSION` and
 `CIMIAN_PKG_BUILD_INFO` (base64 of the resolved `build-info.yaml`), plus fixed
@@ -270,7 +269,8 @@ What actually gets signed:
   signed, so [PowerShell execution policy](Scripts-In-pkgsinfo) does not block it.
 - The `.msi` itself is signed when either `signing_certificate` or `signing_thumbprint`
   resolves to a value.
-- For `--nupkg`, all `tools\*.ps1` are signed and then `nuget sign` runs on the archive.
+- For `--nupkg`, all `tools\*.ps1` are signed and then, when `signing_certificate` is set,
+  `nuget sign` runs on the archive.
   **NuGet signing failures are logged as warnings and do not fail the build.**
 
 `--sign-thumbprint` and `--sign-cert` override the YAML values after substitution, which is
@@ -289,8 +289,8 @@ the usual way to keep the certificate identity out of a checked-in project.
   as a broken date.
 - **Simple `x`, `x.y`, `x.y.z`, `x.y.z.w`**, padded out to at least three components.
 
-The parsed version is what appears in the output filename. For `--nupkg` the
-normalised form is also written back into the package metadata: date versions lose their
+An MSI's filename carries the version as written. A `.nupkg` filename carries the parsed
+version, and the normalised form is also written back into the package metadata: date versions lose their
 zero padding (`2026.09.03` becomes `2026.9.3`) and semver build metadata after `+` is
 dropped, because NuGet ignores it.
 
@@ -299,6 +299,7 @@ major and minor capped at 255 and build at 65535. A date version is converted as
 
 - Major is `year - 2000`.
 - If `month * 100 + day` fits in 255, the result is `YY.(MM*100+DD).<revision>`.
+- Otherwise, a version with no revision becomes `YY.<month>.<day>`.
 - Otherwise the minute component is dropped: the result is `YY.<month>.(day*100 + hour)`.
   So `2026.04.05.1423` becomes `26.4.514`, and `2026.04.24.1640` becomes `26.4.2416`.
 
@@ -325,6 +326,11 @@ cimipkg [<project-directory>] [--verbose] [--nupkg] [--intunewin]
 | `--sign-cert` | — | subject | none | Overrides `signing_certificate`. |
 | `--skip-import` | — | no | off | Suppress the post-build prompt that offers to run `cimiimport`. Use this in CI. |
 | `--create` | `-c` | path | none | Scaffold a new project at the path and exit. Nothing is built. |
+
+`--pkg` builds the legacy `.pkg` format instead of an MSI, and `--resign <path>` (with
+`--resign-cert` or `--resign-thumbprint`) re-signs an existing `.pkg`. Both are slated for
+removal.
+
 `--create` takes precedence over a build. `--version` and `--help` are also accepted.
 
 Exit codes are `0` on success and `1` for a missing project directory or any unhandled
@@ -442,7 +448,7 @@ as above lets [cimiimport](cimiimport) generate that entry for you.
 
 - `category`, `minimum_os_version` and `blocking_applications` are accepted in
   `build-info.yaml` and have no effect. Set those in the pkgsinfo instead.
-- `postinstall_action` writes a log line and performs no logout, restart or shutdown.
+- `postinstall_action` performs no logout, restart or shutdown.
 - An unresolved `${VAR}` is silently left as literal text in both YAML fields and scripts.
 - Unknown `build-info.yaml` keys are silently ignored, so a misspelled key is invisible.
 - `--intunewin` fails open: a missing `IntuneWinAppUtil.exe` produces a warning and a

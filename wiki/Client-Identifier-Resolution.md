@@ -19,7 +19,7 @@ returns is the primary manifest, and resolution stops there.
 | 1 | Client certificate common name | configured |
 | 2 | `ClientIdentifier` from the client configuration | configured |
 | 3 | The machine's hostname | probe |
-| 4 | The BIOS serial number | probe |
+| 4 | The BIOS serial number, or the motherboard serial when the BIOS has none | probe |
 | 5 | `Orphaned` | catch-all |
 | 6 | `site_default` | catch-all |
 
@@ -132,6 +132,10 @@ bypassing the whole chain:
 ```powershell
 managedsoftwareupdate -v --checkonly --local-only-manifest C:\temp\candidate.yaml
 ```
+
+Only the item lists written directly in that file are processed. Its `catalogs`,
+`included_manifests`, `conditional_items` and `featured_items` are ignored, the catalogs come
+from the client's configuration, and self-service choices are not merged.
 
 ## The `Orphaned` manifest as an operational tool
 

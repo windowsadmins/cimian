@@ -41,9 +41,10 @@ install > uninstall > update > optional > default > profile = app
 however many manifests list it in `managed_uninstalls`. This is the single most common reason a
 removal appears to do nothing. Remove it from the install list first.
 
-A self-serve removal request is also discarded — logged, not honoured — when the server side
-carries a presence-mandating action for that name (`install`, `uninstall`, `default`, `profile` or
-`app`). Admin policy always wins over a user's Remove button.
+A self-serve removal request is honoured only for an item the device is offered through
+`optional_installs` or `default_installs`. It is discarded — logged, not honoured — when the
+server side lists that name under `managed_installs` or as a profile or app entry. Admin policy
+always wins over a user's Remove button.
 
 `minimum_os_version` and `maximum_os_version` gate installs and updates but are **deliberately
 exempt for uninstalls**, so an item that has become unsupported on a device can still be removed
@@ -70,8 +71,8 @@ Two consequences worth stating plainly:
 
 - **Any MSI is removable with or without a declared ProductCode.** The client can recover the GUID
   from the Windows uninstall registry. You do not have to restate a GUID the system already knows.
-- **A script-only package (`nopkg`, `script`, `ps1`) is removable only if it declares
-  `uninstall_script`.** Without one there is no mechanism and the item is not removable.
+- **A script-only package (`nopkg`, `script`, `ps1`) normally needs `uninstall_script` or an
+  `uninstaller:` entry.** Without either there is no mechanism and the item is not removable.
 - **An MSIX/APPX `installs[]` entry without `identity_name` does not count.** The client cannot
   synthesize a removal from it.
 
@@ -79,7 +80,8 @@ Two consequences worth stating plainly:
 
 When an item is listed in `managed_uninstalls` but is not removable, **it is discarded with no
 error, no warning and no status line**. It does not appear as failed; it simply never shows up in
-the removal table. If a removal seems to be ignored entirely, check removability first.
+the removal table. `items.json` still reports such an item as `Removed`, so that status does not
+prove it is gone. If a removal seems to be ignored entirely, check removability first.
 
 Automatic removal is better behaved: it logs `AutoRemove: skipping <name> (not uninstallable)` and
 `AutoRemove: skipping <name> (not in catalog)`.
@@ -108,9 +110,7 @@ Dispatch is on its `type`:
 | anything else | falls through to the `msi` handler |
 
 An `msi` uninstaller entry with no `product_code` fails. An `exe` entry with no `command` fails.
-`makecatalogs` does not currently carry `uninstaller[].command` into the catalog, so `exe` and
-`powershell` uninstaller entries reach the client without it and fail. Until that is fixed, prefer
-`uninstall_script` or the registry fallback for those packages.
+
 
 **2. `uninstall_script`**, when no `uninstaller:` block is declared. Run as inline PowerShell; a
 non-zero exit fails the removal. See [Scripts In pkgsinfo](Scripts-In-pkgsinfo).
@@ -123,11 +123,12 @@ non-zero exit fails the removal. See [Scripts In pkgsinfo](Scripts-In-pkgsinfo).
 - otherwise, **only when `installer.type` is `exe` or `msi`**, the product's own uninstaller from
   the Windows uninstall registry.
 
-The registry fallback resolves the Add/Remove Programs entry by `display_name` then `name`, exact
-match first and then substring, across both the 64-bit and 32-bit views. It prefers
+The registry fallback resolves the Add/Remove Programs entry by `display_name`, or by `name` when
+there is no `display_name`, exact match first and then a `DisplayName` that contains it, across
+both the 64-bit and 32-bit views. It prefers
 `QuietUninstallString` over `UninstallString`. An `msiexec` string is normalised — `/I` is
-rewritten to `/X` and `/qn /norestart` is forced. For a non-quiet string it appends the switches
-from `uninstaller[0]` if present, otherwise it **guesses**: an uninstaller named `unins###.exe`
+rewritten to `/X` and `/qn /norestart` is forced. For a non-quiet string it **guesses** the
+silent switch: an uninstaller named `unins###.exe`
 (Inno Setup) gets `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`, and anything else gets `/S` on the
 assumption that it is NSIS. That guess is wrong for some vendors and there is no way to tell in
 advance; declare an `uninstaller:` block when you know the switches.
@@ -137,8 +138,9 @@ as success — the product is already gone, which is the desired end state.
 
 ## What runs around the removal
 
-1. Dependents first: any installed catalog item whose `requires` names this item is removed
-   before it, recursively, and if a dependent fails to remove, the parent removal is abandoned.
+1. Dependents first: any catalog item whose `requires` names this item **and that is also queued
+   for removal in this run** is removed before it, recursively, and if it fails to remove, the
+   parent removal is abandoned. Dependents that are not queued stay installed.
 2. `blocking_applications` are rechecked immediately before the removal. A running blocker skips
    it for this run. See [Blocking Applications](Blocking-Applications).
 3. `preuninstall_script`, if present. A non-zero exit aborts the removal.
@@ -150,7 +152,7 @@ as success — the product is already gone, which is the desired end state.
 
 `restart_action` applies to removals as well as installs. In an `--auto` run with an active user,
 an item is only removed when `unattended_uninstall: true` **and** its `restart_action` would not
-reboot or log the user out; otherwise it is deferred and reported as Pending Removal.
+reboot or log the user out; otherwise it is deferred and reported as `Pending`.
 
 ## What `managed_uninstalls` can and cannot undo
 
@@ -215,7 +217,7 @@ A process in **any** session, including another user's disconnected session, cou
 
 **4. Is it an `--auto` deferral?** In an automatic run with an active user, a removal needs
 `unattended_uninstall: true` and a `restart_action` that would not interrupt. The item reports
-Pending Removal rather than failing.
+`Pending` rather than failing.
 
 **5. What did the uninstaller actually say?** Run the removal alone and read the output:
 
@@ -227,8 +229,8 @@ managedsoftwareupdate --item ExampleVendorSuite -vv
 `check.registry.name` trap, or an `msi`/`exe` type that was expected but is actually `nopkg`.
 
 **6. Does the ARP entry exist and is it findable?** The registry fallback matches on
-`display_name` then `name`, exact then substring, so a pkgsinfo `name` of `ExampleVendorSuite`
-will not match a DisplayName of `Example Vendor Suite`. Set `display_name` to the string that
+`display_name` (or `name` without one), exact then substring, so a pkgsinfo `name` of
+`ExampleVendorSuite` with no `display_name` will not match a DisplayName of `Example Vendor Suite`. Set `display_name` to the string that
 actually appears in Add/Remove Programs.
 
 ```powershell

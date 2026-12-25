@@ -9,7 +9,10 @@ resume behaviour, and the retention and cleanup rules an operator needs.
 ## Where the cache lives
 
 The default is `%ProgramData%\ManagedInstalls\Cache`, overridable with `CachePath` in
-`Config.yaml`.
+`Config.yaml`, policy or machine settings. A relocated cache has to pass the safety checks in
+[Client Configuration](Client-Configuration#cache-and-retention), or the client uses the default.
+Only SYSTEM and administrators can open the cache, so the commands below need an elevated
+prompt.
 
 Inside it, a payload goes into a subdirectory named after the item's `category`, lowercased
 with spaces replaced by underscores. An item with no category goes into the cache root:
@@ -97,6 +100,9 @@ skipped. Precached payloads live in the cache like any other and are subject to 
 retention rules — a precached item that nobody installs is eventually pruned and precached
 again.
 
+An install or update held back by its `install_window` is also downloaded ahead of time, at
+the end of the session, so the window is spent installing.
+
 ## Retention and cleanup
 
 Every normal session runs two cleanup passes over the cache, in order, before the download
@@ -131,15 +137,16 @@ Cache retention: removed 14 entries older than 30 days, reclaimed 41,208 MB
 | `0` or negative | **Retention is disabled. The cache is never pruned.** |
 
 `CacheRetentionDays` can also be set by policy at
-`HKLM\SOFTWARE\Policies\Cimian`, as a `REG_DWORD` or a `REG_SZ`, and the policy value wins
-over `Config.yaml`. See [Client Configuration](Client-Configuration).
+`HKLM\SOFTWARE\Policies\Cimian` or in the machine settings key
+`HKLM\SOFTWARE\Cimian\Settings`, as a `REG_DWORD` or a `REG_SZ`. Policy wins over machine
+settings, and both win over `Config.yaml`. See [Client Configuration](Client-Configuration).
 
 ### How the cache grows without bound
 
 Every version of every package a machine has ever been offered leaves a payload behind.
 Superseded versions are never referenced again, so nothing renews their last-write time and
-nothing else deletes them. With retention disabled — `CacheRetentionDays: 0`, or a value the
-policy has zeroed — a machine that tracks a handful of large, frequently-rebuilt suites
+nothing else deletes them. With retention disabled — `CacheRetentionDays: 0`, from the file
+or the registry — a machine that tracks a handful of large, frequently-rebuilt suites
 accumulates tens of gigabytes and keeps going. The symptom operators usually see first is not
 a disk-space alert but a run failing to download because the volume is full, which then
 reports as an install failure on whatever package was unlucky.
@@ -159,6 +166,12 @@ managedsoftwareupdate --cache-status
 That prints the configured cache path, the file count, the total size in GB, the age of the
 oldest file, a count of zero-byte files it considers corrupt, and the retention window in
 force.
+
+To empty the cache outright, whatever the age of the files:
+
+```
+managedsoftwareupdate --clean-cache
+```
 
 To see where the space has actually gone, measure per category:
 

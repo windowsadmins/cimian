@@ -121,7 +121,8 @@ emitted: `status_check` (the outcome of a detection pass over one item) and `ins
 ```
 
 `level` on an `install` event is derived from `status`: `ERROR` when `failed`, `INFO`
-when `completed`, `DEBUG` otherwise. `status_check` events are always `DEBUG`, and
+when `completed`, `DEBUG` otherwise, which includes the `started` event written as an
+attempt begins. `status_check` events are always `DEBUG`, and
 carry `needs_action` inside `context`.
 
 ### session.json
@@ -210,7 +211,8 @@ Verbosity is a counter set by repeating `-v` on the command line, and it control
 | `-vvv` | 3 | Adds debug output, including item source lines |
 | `-vvvv` | 4 | Adds trace output |
 
-Warnings and errors always print regardless of verbosity.
+Warnings and errors always print regardless of verbosity. `-q` / `--quiet` prints nothing
+to standard output, whatever the verbosity; errors still go to standard error.
 
 The files are not affected. `install.log` and `reports\run.log` receive every message
 at every level on every run, whatever verbosity was requested. Running with `-vvvv`
@@ -334,7 +336,7 @@ Cimian's version:
 ```
 
 The effective configuration, which shows the repo URL, client identifier, catalogs and
-cache state actually in use:
+cache location actually in use:
 
 ```powershell
 & "$env:ProgramFiles\Cimian\managedsoftwareupdate.exe" --show-config

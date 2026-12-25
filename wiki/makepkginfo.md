@@ -58,7 +58,8 @@ wrappers set `ARPSYSTEMCOMPONENT=1`, and their ProductCode identifies the wrappe
 the software it installs, so `makepkginfo` deliberately emits **no** `installs` array. You
 must write one describing the wrapped application by hand.
 
-A `.msi` that cannot be opened yields `name: UnknownMSI` and nothing else.
+A `.msi` that cannot be opened yields `name: UnknownMSI`, today's date as the version, and an
+`installs` entry of `type: msi` with no codes.
 
 Note that `makepkginfo` reads the plain MSI properties only. Unlike `cimiimport`, it does not
 decode the `CIMIAN_PKG_BUILD_INFO` property, so for a cimipkg-built MSI the version you get
@@ -93,6 +94,7 @@ command line or add them by hand.
 
 The version fallback chain is `--pkg-version`, then the extracted version, then today's date
 as `yyyy.MM.dd`. The name chain is `--name`, then the extracted name, then the filename stem.
+With only `-f` paths there is no installer to read, so the name is `--name` or `unknown`.
 
 ## Flags
 
@@ -117,7 +119,7 @@ and `--OnDemand`, which is case-sensitive and must be typed exactly as shown.
 | `--unattended_install` | — | no | off | Emit `unattended_install: true`. |
 | `--unattended_uninstall` | — | no | off | Emit `unattended_uninstall: true`. Ignored in files-only mode. |
 | `--OnDemand` | — | no | off | Emit `OnDemand: true`. See [On Demand Items](On-Demand-Items). |
-| `--uninstaller` | — | path | none | Emit a one-element `uninstaller:` list. Type inferred from the extension: `.msi`, `.exe`, `.ps1`; anything else omits the type. Ignored in files-only mode. |
+| `--uninstaller` | — | path | none | Emit a one-element `uninstaller:` list. Type inferred from the extension: `.msi`, `.exe`, `.ps1`; anything else omits the type. `location` is the path exactly as typed, so correct it to the repo-relative path. Ignored in files-only mode. |
 | `--installcheck_script` | — | path | none | File contents become `installcheck_script`. |
 | `--uninstallcheck_script` | — | path | none | File contents become `uninstallcheck_script`. |
 | `--preinstall_script` | — | path | none | File contents become `preinstall_script`. |
@@ -131,8 +133,8 @@ and `--OnDemand`, which is case-sensitive and must be typed exactly as shown.
 
 All six `*_script` options and `--uninstaller` are silently ignored in files-only mode.
 
-The `--unused_path` help text says it defaults to the `.exe` entries in `installs`. It does
-not — if you pass no `--unused_path`, the `paths` key is simply omitted.
+If you pass no `--unused_path`, the `paths` key is omitted, and the client then tracks the
+`.exe` entries in `installs`.
 
 `--version` and `--help` are also accepted.
 

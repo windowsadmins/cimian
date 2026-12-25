@@ -49,7 +49,8 @@ paths and object-storage-native schemes cannot be used at all.
 
 Over plain HTTP, everything above travels in clear text, and so does the credential: a Basic
 credential or a bearer token on an HTTP URL is transmitted in a header anyone on the path can
-read. There is also no server authentication, so a client on a hostile network can be pointed at
+read. `AdditionalHttpHeadersHttpsOnly: true` keeps the credential and any extra headers off
+`http` requests, so those requests go unauthenticated. There is also no server authentication, so a client on a hostile network can be pointed at
 a substituted repository, and a substituted catalog carries substituted script bodies.
 
 Use HTTPS for anything beyond a local test. HTTP is reasonable for the single-machine
@@ -117,8 +118,8 @@ AuthToken: REPLACE_WITH_TOKEN
 ```
 
 Sent as `Authorization: Bearer <token>` on every request. The token is stored in plain text in
-`Config.yaml` and read by whoever can read that file, so protect the file's ACL and prefer a
-token that is scoped to read-only access to this one path and can be revoked on its own.
+`Config.yaml`, which Cimian restricts to SYSTEM and administrators, so anyone with administrator
+rights on the machine can read it. Prefer a token that is scoped to read-only access to this one path and can be revoked on its own.
 
 Cimian does not refresh, renew or rotate a token, and treats a rejection as an ordinary HTTP
 failure.
@@ -174,11 +175,14 @@ and a Basic credential at the same time. Enabling mTLS does not disable the head
 
 Set `UseClientCertificate: true` and supply the certificate one of three ways.
 
+Keep certificate and key files out of `C:\ProgramData\ManagedInstalls`: standard users can read
+files placed there. Use a folder that only SYSTEM and administrators can read.
+
 **A PFX or P12 file**, with an optional password:
 
 ```yaml
 UseClientCertificate: true
-ClientCertificatePath: C:\ProgramData\ManagedInstalls\client.pfx
+ClientCertificatePath: C:\ProgramData\CimianCertificates\client.pfx
 ClientCertificatePassword: REPLACE_WITH_PASSWORD
 ```
 
@@ -188,8 +192,8 @@ this form; without it the certificate is not loaded:
 
 ```yaml
 UseClientCertificate: true
-ClientCertificatePath: C:\ProgramData\ManagedInstalls\client.pem
-ClientKeyPath: C:\ProgramData\ManagedInstalls\client.key
+ClientCertificatePath: C:\ProgramData\CimianCertificates\client.pem
+ClientKeyPath: C:\ProgramData\CimianCertificates\client.key
 ```
 
 **A certificate already in the Windows certificate store**, found by thumbprint. The personal
@@ -252,7 +256,7 @@ configuration.
 | Not supported | Consequence |
 |---|---|
 | Shared-access-signature tokens and other signed-URL schemes | A repository behind a SAS-only endpoint cannot be used. Object storage works only when fronted by something that serves plain GETs at the repository's path layout. |
-| A proxy key in `Config.yaml` | Set the proxy with [environment variables](Client-Configuration#proxy) instead. A proxy model exists in an unused configuration class and is not wired to anything. |
+| A proxy key in `Config.yaml` | Set the proxy with [environment variables](Client-Configuration#proxy) instead. |
 | Windows Integrated authentication (NTLM, Negotiate, Kerberos) | A repository secured with Windows authentication cannot be reached. |
 | More than one `Authorization` header source at a time | The cascade picks one. A bearer token is never tried when the registry credential is present, even if the registry credential is rejected. |
 | Retry on an authentication failure | Manifest and catalog fetches are a single request each with no retry. Only payload downloads retry. |

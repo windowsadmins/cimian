@@ -12,9 +12,10 @@ stamp, `yyyy.MM.dd.HHmm`, and the architecture follows it:
 
 | Artifact | Name pattern |
 |---|---|
-| Windows Installer package | `Cimian-<yyyy.MM.dd.HHmm>-<arch>.msi` |
+| Windows Installer package | `CimianTools-<arch>-<yyyy.MM.dd.HHmm>.msi` |
 | NuGet package | `CimianTools-<arch>.<yy.M.d.HHmm>.nupkg` |
-| Raw binary archive | `Cimian-<yyyy.MM.dd.HHmm>-<arch>.zip` |
+| Raw binary archive | `CimianTools-<arch>-<yyyy.MM.dd.HHmm>.zip` |
+| cimipkg `.pkg` package | `CimianTools-<arch>-<yyyy.MM.dd.HHmm>.pkg` |
 
 `<arch>` is `x64` or `arm64`. The MSI is the supported way to install the client; it is
 built by `cimipkg` from the published binaries. The zip exists so repository automation
@@ -46,7 +47,7 @@ Everything lands in `C:\Program Files\Cimian`. The path is fixed: the installer 
 directory choice, and the post-install step and every tool expect that location, so do not
 override the install directory on the command line.
 
-The payload is the whole published tree: the ten command-line tools
+The payload is the whole published tree: the ten tools
 (`managedsoftwareupdate.exe`, `cimiwatcher.exe`, `cimitrigger.exe`, `cimistatus.exe`,
 `cimiimport.exe`, `cimipkg.exe`, `makecatalogs.exe`, `makepkginfo.exe`,
 `manifestutil.exe`, `repoclean.exe`), the `Managed Software Center.exe` application with
@@ -56,8 +57,11 @@ its companion resource files, and a set of support scripts — `install-tasks.ps
 
 The client's working data does not live in Program Files. It lives under
 `C:\ProgramData\ManagedInstalls` — configuration, cache, catalogs, manifests, icons,
-logs, reports and receipts. The MSI does not create or seed that tree; the first run of
-`managedsoftwareupdate` does.
+logs, reports and receipts. The MSI does not seed that tree with configuration or content,
+but its post-install step creates the folder and restricts its permissions (the same repair
+runs again at the start of every run): standard users can read it, `Config.yaml`, the cache
+and the script folders are limited to SYSTEM and administrators, and only the request
+folders accept new files from users.
 
 ## What installation registers
 
@@ -75,12 +79,11 @@ machine, starts when available, runs only when a network is available, runs on b
 restarts up to three times at 10-minute intervals, and has a four-hour execution time limit — long, because a first run on a
 fresh image can pull many gigabytes.
 
-**A scheduled task, `Cimian Watchdog`.** It runs `managedsoftwareupdate.exe --self-check`
+**Not scheduled by the installer: `Cimian Watchdog`.** This task runs `managedsoftwareupdate.exe --self-check`
 every four hours with a five-minute time limit and writes
 `C:\ProgramData\ManagedInstalls\cimian_selfcheck.json` so a reporting system can see
-drift. This task is registered by `install-tasks.ps1`, not by the MSI's own post-install
-action. If it is missing after an install and you want it, run the shipped script from an
-elevated prompt:
+drift. It is registered by `install-tasks.ps1`, not by the MSI's own post-install
+action. If you want it, run the shipped script from an elevated prompt:
 
 ```
 & "C:\Program Files\Cimian\install-tasks.ps1"
@@ -105,7 +108,7 @@ Install from an elevated prompt. Pick up the MSI by pattern rather than typing a
 file name:
 
 ```
-$msi = (Get-ChildItem .\Cimian-*-x64.msi | Sort-Object Name -Descending | Select-Object -First 1).FullName
+$msi = (Get-ChildItem .\CimianTools-x64-*.msi | Sort-Object Name -Descending | Select-Object -First 1).FullName
 msiexec.exe /i "$msi" /qn /norestart /l*v "$env:TEMP\cimian_install.log"
 ```
 
@@ -217,7 +220,7 @@ For configuration-management systems that run a command line — SCCM/Configurat
 Manager, or any agent that can execute a script as SYSTEM — the install program is:
 
 ```
-msiexec.exe /i "Cimian.msi" /qn /norestart
+msiexec.exe /i "CimianTools-x64-<version>.msi" /qn /norestart
 ```
 
 and the uninstall program is the ProductCode removal shown on
@@ -232,7 +235,7 @@ machine's architecture and run the silent install shown above. A minimal end-to-
 script that installs, writes a configuration file and performs a first run:
 
 ```powershell
-$msi = (Get-ChildItem .\Cimian-*-x64.msi | Sort-Object Name -Descending | Select-Object -First 1).FullName
+$msi = (Get-ChildItem .\CimianTools-x64-*.msi | Sort-Object Name -Descending | Select-Object -First 1).FullName
 Start-Process msiexec.exe -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart') -Wait
 New-Item -ItemType Directory -Force -Path 'C:\ProgramData\ManagedInstalls' | Out-Null
 Set-Content -Path 'C:\ProgramData\ManagedInstalls\Config.yaml' -Value @'

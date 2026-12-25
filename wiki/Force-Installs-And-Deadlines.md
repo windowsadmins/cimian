@@ -99,7 +99,7 @@ following:
 | Auto mode with an active user, when `unattended_install` is not `true` | Deferred |
 | Auto mode with an active user, when `restart_action` would interrupt the user | Deferred, even with `unattended_install: true` |
 | An open LoopGuard suppression window | Suppressed |
-| Failed dependency, architecture, OS-version or client-version ineligibility | Not installed |
+| Failed dependency, architecture, OS-version, client-version or `installable_condition` ineligibility | Not installed |
 
 The order matters. The install-window filter runs first, so a deadline item survives it — and
 is then handed to the blocking-application filter and the active-user filter, either of which

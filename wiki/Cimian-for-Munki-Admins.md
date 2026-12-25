@@ -20,7 +20,7 @@ looks correct and never works.
 | `munki-pkg` | [cimipkg](cimipkg) |
 | `iconimporter` | [iconimporter](iconimporter) |
 | Managed Software Center | [Managed Software Center](Managed-Software-Center) |
-| launchd agents and daemons | the `CimianWatcher` service plus two scheduled tasks — see [How Cimian Runs](How-Cimian-Runs) |
+| launchd agents and daemons | the `CimianWatcher` service plus an hourly scheduled task — see [How Cimian Runs](How-Cimian-Runs) |
 | `/Library/Managed Installs/` | `C:\ProgramData\ManagedInstalls\` |
 | `/Library/Preferences/ManagedInstalls.plist` | `C:\ProgramData\ManagedInstalls\Config.yaml` |
 | `SoftwareRepoURL` | `SoftwareRepoURL` |
@@ -119,8 +119,9 @@ version), and `unused_software_removal_info`. See
 
 ## Where the payload and the hash live
 
-Cimian has no `installer_item_location`, `installer_item_hash` or `installer_item_size`.
-The installer is described by an `installer:` block:
+The installer is described by an `installer:` block, which takes the place of Munki's
+`installer_item_location`, `installer_item_hash` and `installer_item_size`. The client reads
+those three only as a fallback where the block has no value:
 
 ```yaml
 installer:
@@ -178,17 +179,17 @@ conditional_items:
 ```
 
 Operators are `==`, `!=`, `CONTAINS`, `DOES_NOT_CONTAIN`, `BEGINSWITH`, `ENDSWITH`, `LIKE`,
-`IN`, the numeric comparisons, and the connectives `AND`, `OR`, `NOT` and `ANY`. Several
-NSPredicate habits break here:
+`IN`, the numeric comparisons, and the connectives `AND`, `OR`, `NOT` and `ANY`, with
+parentheses for grouping. `LIKE` is an anchored, case-insensitive `*` and `?` wildcard match,
+`IN` takes a list such as `domain IN ["A", "B"]` or `{"A", "B"}`, a single `=` means `==`, and
+`conditional_items` nest. Several NSPredicate habits break here:
 
-- `LIKE` is not a glob. `*` characters are deleted from the pattern and the result is a
-  plain case-insensitive substring match, so `'Design*'`, `'*Design'` and `'*Design*'` are
-  all identical.
-- `IN` with a bracketed list does not work. `domain IN ["A", "B"]` parses as
-  `domain IN "A"` and the remaining elements are discarded silently. The working form is one
-  comma-separated quoted string: `domain IN "A,B"`.
-- Any value containing a space, `.`, `-`, `\` or `*` must be quoted, or the tokenizer splits
-  it and only the first fragment is compared.
+- `IN` does not work on a list fact such as `catalogs`, and `ANY` accepts only `==`, `!=` and
+  `CONTAINS`.
+- A value containing a space, a backslash, an asterisk or other punctuation must be quoted.
+  Hyphens and dots are fine after the first character.
+- Modifiers such as `[c]` and operators such as `MATCHES` or `BETWEEN` are not supported.
+  Comparisons are always case-insensitive.
 - A malformed condition never fails the run. It evaluates to `false` and the block simply
   never matches.
 - An unknown fact name resolves to null, which compares equal to `""`. There is no
@@ -323,8 +324,8 @@ where Munki's numbers several when a package holds several applications.
 2. Replace macOS installer payloads with Windows ones and set `installer.type`.
 3. Rewrite `installs` entries to `file`, `directory`, `msi`, `msix` or `appx`.
 4. Translate scripts from bash to PowerShell. Exit-code contracts are unchanged.
-5. Rewrite conditions, `installable_condition` included, from NSPredicate into Cimian's grammar, and re-check every use of
-   `LIKE` and `IN`.
+5. Rewrite conditions, `installable_condition` included, from NSPredicate into Cimian's grammar, and re-check every
+   comparison against a list and every unquoted value.
 6. Rebuild catalogs and confirm each key you rely on actually appears in the generated
    catalog before you trust it.
 

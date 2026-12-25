@@ -49,7 +49,7 @@ makecatalogs --repo_path C:\CimianRepo
 Confirm the item is now in the target catalog before publishing anything:
 
 ```powershell
-Select-String -Path C:\CimianRepo\catalogs\Production.yaml -Pattern '^- name: ExampleApp$'
+Select-String -Path C:\CimianRepo\catalogs\Production.yaml -Pattern '^\s*- name: ExampleApp$'
 ```
 
 If that returns nothing, the promotion did not happen — check the spelling of the catalog name
@@ -76,14 +76,14 @@ actually downloaded, look at its local copy of the catalog — the client emptie
 download:
 
 ```powershell
-Select-String -Path C:\ProgramData\ManagedInstalls\catalogs\Production.yaml -Pattern '^- name: ExampleApp$'
+Select-String -Path C:\ProgramData\ManagedInstalls\catalogs\Production.yaml -Pattern '^\s*- name: ExampleApp$'
 ```
 
 `Item not in catalog: ExampleApp` in the verbose run output means none of the client's
 catalogs contain it: either the rebuild did not include it, the publish did not reach the
 server, or the catalog download failed. A failed catalog download is logged as a warning
-(`Failed to download catalog Production: <status>`); with no local copy left from an earlier
-run, that catalog contributes no items at all for the run.
+(`Failed to download catalog Production: <status>`), and because no copy from an earlier run is
+left, that catalog contributes no items at all for the run.
 
 Once satisfied, let the fleet pick it up on its own schedule.
 
@@ -116,8 +116,9 @@ run. Remove the catalog from the manifests at the same time, or keep at least on
 
 ### The same name and version in two catalogs
 
-`makecatalogs` does not check for duplicates. If two different pkgsinfo files declare the same
-`name` at the same `version` and land in catalogs the same device reads, the client keeps
+`makecatalogs` warns when two items in one catalog have the same `name` and `version` and
+nothing that sends them to different computers, naming both files, but it still publishes them.
+If two such pkgsinfo files land in catalogs the same device reads, the client keeps
 whichever it loaded first and discards the other — and load order is just the order catalogs
 accumulated through the manifest tree, which is not something you can read off the repo.
 
@@ -147,20 +148,18 @@ installed state falls back to a recorded version, and the package can report its
 forever without ever being verified against anything on disk. Diff the pkgsinfo before you
 publish, every time a tool has touched it.
 
-### A key the catalog generator does not carry through
+### A key the client does not read
 
 A pkgsinfo key is only real if it survives all three legs of the chain: the tool that writes
-it, `makecatalogs`, and the client. `makecatalogs` has a fixed set of properties; a key it does
-not declare is dropped at catalog generation and never reaches a device at all, no matter how
-correctly it is spelled in the pkgsinfo. A key it does carry but the client has no property for
-is written into the catalog and then ignored.
+it, `makecatalogs`, and the client. `makecatalogs` copies keys it does not know into the catalog
+(admin `notes`, `variables` and keys starting with an underscore stay out), but a key the client
+has no property for is ignored.
 
-Neither failure produces an error anywhere. The pkgsinfo looks right, the catalog builds
-cleanly, and the behaviour you asked for never happens. Two examples that ship today: the
-top-level `installer_type:` scalar is stripped by `makecatalogs` and never reaches a client —
-the real key is `installer.type` — and `identifier` and `installer.arguments` are carried into
-the catalog but the client has no property for either and never reads them. Use
-`installer.args`, not `installer.arguments`.
+That failure produces no error anywhere. The pkgsinfo looks right, the catalog builds
+cleanly, and the behaviour you asked for never happens. Examples that ship today: the
+top-level `installer_type:` scalar, `identifier` and `installer.arguments` are all carried into
+the catalog, and the client never reads them. Use `installer.type`, and `installer.args` rather
+than `installer.arguments`.
 
 When you use a key you have not used before, verify it end to end after rebuilding:
 

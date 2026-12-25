@@ -75,7 +75,8 @@ inline strings, stream live.)
 No output encoding is set on the child process, so non-ASCII characters in script output can be
 mis-decoded in the logs. Keep script output plain ASCII.
 
-A `postinstall_script` can emit a line containing `CIMIAN-WARNING: <message>` on either stream.
+A `postinstall_script` (or a `nopkg` item's `install_script`, or a script packaged inside the
+installer) can emit a line containing `CIMIAN-WARNING: <message>` on either stream.
 The client extracts the message, marks the item's outcome as a warning, and **still counts the
 install as successful**. It also suppresses the loop-convergence probe for that install and
 records nothing against [install-loop prevention](Install-Loop-Prevention) — a self-reported
@@ -126,10 +127,6 @@ when it is absent.
 The result also distinguishes a first install from an update: when the script exits 0 and the item
 already has a `ManagedInstalls` receipt, the action is reported as an update rather than a new
 install.
-
-An exception thrown while trying to run the script at all (as distinct from a timeout) sets the
-status to `error` **with `NeedsAction` true**, so the item is queued. Only the timeout path
-declines to act.
 
 `installcheck_script` is consulted at priority 1 in the detection cascade — after the `OnDemand`
 short-circuit and before `installs[]`. An `OnDemand: true` item never has its installcheck
@@ -185,8 +182,9 @@ exit 0 when the precondition was already satisfied.
 
 ### `postinstall_script` and `postuninstall_script`
 
-A non-zero exit is logged as a warning and **does not fail the operation**. The install still
-counts as successful and the receipt is still written. If a postinstall step is genuinely required
+A non-zero exit is logged as a warning and **does not fail the operation**, except that a
+`postinstall_script` on a `nopkg` or `script` item fails the install, because the scripts are the
+whole install. Otherwise the install still counts as successful and the receipt is still written. If a postinstall step is genuinely required
 for the product to work, do not rely on its exit code to fail the run — verify the result in the
 `installs[]` array or the `installcheck_script` instead, so the item is re-queued when the step
 did not take.

@@ -66,8 +66,9 @@ orExpression  -> andExpression ( "OR" andExpression )*
 andExpression -> notExpression ( "AND" notExpression )*
 notExpression -> "NOT" notExpression | primary
 primary       -> comparison | "(" expression ")" | anyExpression
-anyExpression -> "ANY" comparison
-comparison    -> fact operator value
+anyExpression -> "ANY" fact operator value
+comparison    -> fact operator value | fact "IN" list
+list          -> "[" [ value ( "," value )* ] "]" | "{" [ value ( "," value )* ] "}"
 ```
 
 Precedence is `NOT`, then `AND`, then `OR`. Use parentheses whenever a mixed expression
@@ -79,13 +80,13 @@ Built-in fact names are case-insensitive too; custom fact names must be written 
 lowercase, as described in
 [Conditional-Facts-Reference](Conditional-Facts-Reference#custom-facts).
 
-There is no single `=` operator and no `&&` or `||`. A condition written with them does
-not parse, and evaluates as false.
+A single `=` is read the same as `==`. There is no `&&` or `||`.
 
-Values may be single-quoted, double-quoted, or bare. **Quote any value containing a space,
-a dot, a hyphen, a backslash or an asterisk.** Bare values are read as runs of letters,
-digits and underscores only; every other character is discarded, so an unquoted
-`machine_model == Example Desktop 7090` silently compares against `Example` alone.
+Values may be single-quoted, double-quoted, or bare. A bare value starts with a letter,
+digit or underscore and may also contain hyphens and dots, so `ENG-LAB` and `10.0.26100`
+need no quotes. **Quote any value containing a space, a backslash, an asterisk or any other
+punctuation**, and any value that is itself a word of the language, such as `and` or `in`.
+An unquoted `machine_model == Example Desktop 7090` does not parse.
 
 ## Operators
 
@@ -97,8 +98,8 @@ digits and underscores only; every other character is discarded, so an unquoted
 | `DOES_NOT_CONTAIN` | — | Negation of `CONTAINS`. |
 | `BEGINSWITH` | — | Case-insensitive prefix match. Not list-aware — a list fact is stringified first. |
 | `ENDSWITH` | — | Case-insensitive suffix match. Not list-aware. |
-| `LIKE` | — | Not a glob. See [Limitations](#limitations). |
-| `IN` | — | Membership in a comma-separated string. See [Limitations](#limitations). |
+| `LIKE` | — | Case-insensitive wildcard match against the whole value. `*` matches any run of characters and `?` exactly one. With no wildcard it is an exact match. Not list-aware. |
+| `IN` | — | True when the value equals one of the entries in a list. See [IN and lists](#in-and-lists). |
 | `>` `<` `>=` `<=` | `GREATER_THAN`, `LESS_THAN`, `GREATER_THAN_OR_EQUAL`, `LESS_THAN_OR_EQUAL` | Numeric comparison when both sides parse as numbers, otherwise a case-insensitive string comparison. |
 | `ANY` | — | Prefix form over a list fact: `ANY <fact> <operator> <value>`. |
 
@@ -112,9 +113,30 @@ So `unknownfact == ""` is true and `unknownfact != "x"` is true. There is no
 "undefined fact" error — a typo in a fact name produces a condition that quietly matches
 or quietly does not, depending on which way you wrote it.
 
-A condition the parser cannot handle is caught and evaluated as **false**. A malformed
-condition never fails the run; it simply never matches, and the items under it never
-deploy.
+A condition the parser cannot handle is evaluated as **false**, and the client prints a
+warning naming the condition and the error. A malformed condition never fails the run; it
+simply never matches, and the items under it never deploy.
+
+## IN and lists
+
+`IN` takes a list in square brackets or braces. The entries may be quoted or bare, and are
+compared without regard to case:
+
+```yaml
+conditional_items:
+  - condition: domain IN ["CORP", "EDU", "RESEARCH"]
+    managed_installs:
+      - ExampleApp
+```
+
+A single comma-separated string, `domain IN "CORP,EDU,RESEARCH"`, is also read. Use the list
+form when an entry contains a comma.
+
+A list in parentheses, a missing closing bracket, a missing comma and a trailing comma are
+parse errors, so the whole condition is false.
+
+`IN` tests a fact that holds one value. It does not work on a list fact such as `catalogs` or
+`gpu_vendors`, and `ANY` does not accept it. Use `ANY` with `==`, joined by `OR`, for those.
 
 ## Worked examples
 
@@ -154,8 +176,9 @@ conditional_items:
 
 ### Hostname pattern
 
-`CONTAINS` and `BEGINSWITH` are the two workhorses. Build an OR chain across the naming
-patterns that identify a role.
+`CONTAINS`, `BEGINSWITH` and `LIKE` cover most naming schemes. Build an OR chain across the
+naming patterns that identify a role. `LIKE` handles a pattern with a wildcard in the middle,
+as in `hostname LIKE "LAB-??-01"`.
 
 ```yaml
 conditional_items:
@@ -230,81 +253,11 @@ conditional_items:
       - ExampleStableTool
 ```
 
-## Limitations
+## Nested `conditional_items`
 
-Three behaviours differ from what the syntax suggests. Each has a working alternative.
-
-### `IN` with a bracketed list matches only the first value
-
-`IN` looks like it accepts a list. It does not. Square brackets, braces and commas are
-not recognised by the tokenizer and are discarded, and the operator consumes exactly one
-value token — the remaining tokens are dropped without an error. A parenthesised list,
-`domain IN ("CORP", "EDU")`, fails to parse instead, so the whole condition is false.
-
-This is **broken**. It tests `domain IN "CORP"` and nothing else:
-
-```yaml
-conditional_items:
-  - condition: domain IN ["CORP", "EDU", "RESEARCH"]
-    managed_installs:
-      - ExampleApp
-```
-
-`IN` does work against a single comma-separated *string*, because the right-hand side is
-split on commas when it is a string:
-
-```yaml
-conditional_items:
-  - condition: domain IN "CORP,EDU,RESEARCH"
-    managed_installs:
-      - ExampleApp
-```
-
-Prefer an explicit `OR` chain anyway. It is unambiguous, it survives a value that contains
-a comma, and it reads the same way to anyone who has used the other operators:
-
-```yaml
-conditional_items:
-  - condition: domain == "CORP" OR domain == "EDU" OR domain == "RESEARCH"
-    managed_installs:
-      - ExampleApp
-```
-
-### `LIKE` is a substring match, not a wildcard match
-
-`LIKE` deletes every `*` from the pattern and then does a plain case-insensitive
-substring test. `'Design*'`, `'*Design'` and `'*Design*'` are therefore identical — none
-of them anchors anything. A pattern with an interior wildcard, such as `'LAB*01'`, becomes
-the literal substring `LAB01` and will not match `LAB-STUDIO-01`.
-
-Use the operator that says what you mean:
-
-```yaml
-conditional_items:
-  - condition: hostname BEGINSWITH "LAB-"
-    managed_installs:
-      - ExampleLabApp
-  - condition: hostname ENDSWITH "-01"
-    managed_installs:
-      - ExampleFirstSeatApp
-  - condition: hostname CONTAINS "STUDIO"
-    managed_installs:
-      - ExampleStudioApp
-```
-
-For an interior pattern, combine two tests:
-
-```yaml
-conditional_items:
-  - condition: hostname BEGINSWITH "LAB" AND hostname ENDSWITH "01"
-    managed_installs:
-      - ExampleApp
-```
-
-### Nested `conditional_items`
-
-A conditional block can contain another. The inner block is evaluated only when the outer
-one matches, so this deploys `ExampleDevTools` to `WS-` computers in the `CORP` domain:
+A conditional block can contain another, to any depth. The inner block is evaluated only when
+the outer one matches, so this deploys `ExampleDevTools` to `WS-` computers in the `CORP`
+domain:
 
 ```yaml
 conditional_items:
@@ -316,6 +269,9 @@ conditional_items:
         managed_installs:
           - ExampleDevTools
 ```
+
+A block that only groups others still needs its own `condition`: a block with a blank one is
+skipped together with everything nested in it.
 
 The same logic can be written flat, with each level of nesting as another conjunct:
 
@@ -329,9 +285,6 @@ conditional_items:
       - ExampleDevTools
 ```
 
-The flat form is more verbose, but you can reorder or delete a branch without disturbing
-its siblings.
-
 ## Testing a condition
 
 Conditions are evaluated during an ordinary run, so the safe way to test one is a
@@ -342,15 +295,13 @@ installing anything:
 sudo managedsoftwareupdate -v --checkonly
 ```
 
-The verbose output reports the collected facts before evaluation and attributes every
-resulting item to the manifest that produced it, so you can confirm both that a fact holds
-the value you expected and that the block matched.
+The verbose output reports whether each block matched and attributes every resulting item to
+the manifest that produced it. It also prints the hardware facts collected for the run: machine
+model and type, GPU details and architecture.
 
 Build expressions up rather than writing them whole. Start with the single comparison you
-are least sure of, confirm it matches, then add conjuncts. Because a malformed condition
-evaluates to false rather than erroring, a condition that never matches and a condition
-that cannot parse look the same from the outside — testing one comparison at a time is
-what tells them apart.
+are least sure of, confirm it matches, then add conjuncts. A condition that cannot be parsed is false, like one
+that does not match; the `Error evaluating condition` warning is what tells them apart.
 
 ## Conditions on a package
 

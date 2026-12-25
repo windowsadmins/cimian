@@ -10,7 +10,8 @@ pkgsinfo reaches a client until you regenerate them.
 
 ## What a catalog is
 
-`makecatalogs` scans every `.yaml` under `pkgsinfo\`, groups the items by the catalog names
+`makecatalogs` scans every `.yaml` and `.yml` file under `pkgsinfo\`, skipping names that start
+with a dot, groups the items by the catalog names
 each one declares, and writes one file per catalog into `catalogs\`. Each file is a mapping
 with a single `items:` sequence, and each entry is a complete copy of that package's metadata:
 
@@ -80,8 +81,8 @@ managed_installs:
 Catalog lists accumulate as a de-duplicated union across the whole manifest tree. A parent's
 `catalogs:` is merged before its `included_manifests` are walked, so a parent's catalogs are
 already in scope while the children are read, and a child can only add to the set — it cannot
-narrow or replace it. If the entire tree names no catalogs at all, the client falls back to a
-single catalog named `Production`.
+narrow or replace it. Any `Catalogs` set in the client's `Config.yaml` are part of the set as
+well. If the set is empty, the client falls back to a single catalog named `Production`.
 
 Every catalog in the accumulated set is downloaded from `{SoftwareRepoURL}/catalogs/<name>.yaml`
 and saved to `C:\ProgramData\ManagedInstalls\catalogs\<name>.yaml`. The client empties that
@@ -99,7 +100,9 @@ case-insensitively. Two things happen in order:
 1. **Architecture filtering.** An item whose `supported_architectures` does not include the
    device's architecture is dropped as the catalog is read, before any comparison.
 2. **Highest version wins.** For a name that appears more than once, the client keeps the entry
-   with the greatest `version` and discards the rest.
+   with the greatest `version` among those whose
+   [`installable_condition`](Conditional-Items#conditions-on-a-package) the computer meets, and
+   discards the rest.
 
 **Catalog order establishes no precedence.** The order in which catalogs are listed in a
 manifest is the order they are downloaded, and nothing more. An item at version 2.0 in

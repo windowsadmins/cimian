@@ -14,12 +14,14 @@ The schemas these values live in are in
 | Where | Values |
 |---|---|
 | Detection result, per check | `installed`, `pending`, `error`, `unknown` |
-| Event stream (`events.jsonl`, `events.json`) | Detection values on `status_check` events; `pending`, `completed`, `failed` on `install` events |
+| Event stream (`events.jsonl`, `events.json`) | Detection values plus `skipped`, `deferred` and `suppressed` on `status_check` events; `started`, `completed`, `failed`, `blocked` on `install` events |
 | Item report (`items.json`) | `Installed`, `Pending`, `Warning`, `Error`, `Removed`, and `Not Available` in the schema |
 
 The item report is the summarised view, and it is the one most consumers read. Its values
 are what the rest of this page is organised around. Alongside them the client
-records a `status_reason_code`, which is what actually tells you *why*.
+records a `status_reason_code` on the item's `status_check` event, which is what actually tells
+you *why*. The `items.json` schema declares `status_reason_code` and `detection_method`, but the
+current client does not fill them in, so read both from the event stream.
 
 ## Installed
 
@@ -53,8 +55,8 @@ The item is not confirmed installed. It either needs action on the next run, or 
 deliberately held back this run.
 
 This is the widest bucket, and it is also the fallback: any status the client cannot
-map to one of the other five becomes `Pending`. Always read `status_reason_code` before
-acting on it.
+map to one of the other five becomes `Pending`. Always read the item's `status_reason_code`
+before acting on it.
 
 ### Pending because the item genuinely needs installing
 
@@ -101,8 +103,8 @@ install.
 | `installable_condition_not_met` | The machine does not meet the item's `installable_condition` | Nothing, or change the condition — see [Conditions on a package](Conditional-Items#conditions-on-a-package) |
 
 These codes are recorded on the item's `status_check` event, with status `skipped`. In
-`items.json` an ineligible item that is not installed reports as `Pending` with
-`not_installed`, and one that is already installed reports as `Installed`. An item kept off the
+`items.json` an ineligible item that is not installed reports as `Pending`, and one that is
+already installed reports as `Installed`. An item kept off the
 machine by its `installable_condition` is left out of `items.json` unless it is installed.
 
 An item whose `supported_architectures` excludes the machine is dropped when the catalogs
@@ -111,14 +113,14 @@ load, so the client treats it as an item no catalog offers. See
 
 ### Pending because of an on-demand item
 
-An item marked `OnDemand: true` is never tracked as installed. It is checked before
-any other rule in the detection cascade and always comes back `pending` with reason
-code `on_demand`, so that it runs every time it is requested. Its `installcheck_script`
+An item marked `OnDemand: true` is never tracked as installed. It is checked ahead of every
+detection rule and always comes back `pending` with reason code `on_demand`, so that it runs
+every time it is requested. Its `installcheck_script`
 is deliberately not consulted.
 
-This is correct behaviour, not a fault. An on-demand item that shows as `Pending`
-forever is doing exactly what it was asked to do, and it is exempt from loop
-protection for the same reason. Do not alert on it. See
+This is correct behaviour, not a fault. In `items.json` it carries the outcome of the run that
+acted on it, and `Pending` when a run held it back. It is exempt from loop protection for the
+same reason it never converges. Do not alert on it. See
 [On-Demand-Items](On-Demand-Items).
 
 ## Warning
@@ -128,8 +130,7 @@ nothing failed outright. There are four ways to reach it.
 
 ### A package that reported its own warning
 
-An install that succeeded but whose postinstall script exited with code 2, or emitted a
-`CIMIAN-WARNING:` marker line, is recorded as `Warning` rather than `Installed`. The install itself is
+An install that succeeded but whose script emitted a `CIMIAN-WARNING:` marker line is recorded as `Warning` rather than `Installed`. The install itself is
 counted as successful; the message is in `last_warning` and `warning_messages`.
 
 This is how a package says "I installed, but something about the result needs
@@ -194,7 +195,8 @@ not a manifest entry on that machine.
 
 An item listed under `managed_updates` that is installed, but whose status check failed
 this run, is left alone rather than reinstalled on a guess. It is reported as `Warning`
-with the check's own reason and reason code, usually `script_error` or `check_failed`.
+with the check's own reason in `last_warning`; the reason code is usually `script_error` or
+`check_failed`.
 
 ## Error
 
@@ -220,7 +222,10 @@ and it is not present.
 
 No reason code is recorded for a removal.
 
-Nothing to do. Note that an item can only be removed if Cimian has a way to remove it —
+An item in `managed_uninstalls` that Cimian did not queue for removal — because it is not
+removable, for example — also reports `Removed`, so the status alone does not prove it is gone.
+
+Note that an item can only be removed if Cimian has a way to remove it —
 an `uninstaller` block, an `uninstall_script`, a registered MSI product, an MSIX
 identity, or an entry in Programs and Features it can drive. An item with
 `uninstallable: false` is never removed regardless of the manifest. See
@@ -256,8 +261,9 @@ item back purely because it is waiting for a reboot, the install succeeded and a
 restart will finalise it. It shares the suppression machinery but is not a warning, and
 its reason code is `pending_reboot` rather than `loop_suppressed`.
 
-**An on-demand item is always `Pending`.** By design. It has no receipt and no
-installed state, and it is exempt from loop protection.
+**An on-demand item's status check is always `pending`.** By design. It has no receipt and no
+installed state, and it is exempt from loop protection. `items.json` reports what the last run
+did with it.
 
 **An item with `no_checks` is `Installed` on the client's word alone.** Nothing was
 verified. A script-only item with no verification is assumed to have worked.
@@ -274,8 +280,8 @@ on it, not that it was not evaluated.
 
 ## Detection methods
 
-Every status carries the method that produced it, which is often the fastest way to see
-why a check disagrees with reality.
+Every `status_check` event carries the method that produced it, which is often the fastest way
+to see why a check disagrees with reality.
 
 | Value | The check that answered |
 |---|---|

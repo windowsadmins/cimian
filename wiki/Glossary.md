@@ -25,7 +25,8 @@ every install and uninstall in a session succeeded. See
 **catalog** — a generated file aggregating whole pkgsinfo bodies, one per catalog name, at
 `catalogs/<name>.yaml`. Clients read catalogs and never read `pkgsinfo/`, so a pkgsinfo edit
 has no effect until `makecatalogs` runs. Where an item appears in more than one catalog a
-client uses, the highest version wins — unlike Munki, catalog order is not a precedence. See
+client uses, the highest version whose `installable_condition` the machine meets wins —
+unlike Munki, catalog order is not a precedence. See
 [Using Catalogs](Using-Catalogs).
 
 **catalog fingerprint** — the `loop_fingerprint` value that `makecatalogs` stamps into each
@@ -53,9 +54,10 @@ Munki's. See [Client Identifier Resolution](Client-Identifier-Resolution).
 
 **conditional item** — an entry in a manifest's `conditional_items` list: a `condition`
 expression plus `managed_installs`, `managed_uninstalls`, `managed_updates` and
-`optional_installs` that apply only when it matches. Cimian's condition language is its own
-`AND`/`OR`/`NOT` expression syntax over a fixed set of system facts, not Munki's
-NSPredicate, and conditional items cannot be nested. See
+`optional_installs` that apply only when it matches, and can hold further `conditional_items`
+evaluated only under a matching parent. Cimian's condition language is its own
+`AND`/`OR`/`NOT` expression syntax, including `IN` with a bracketed list, over built-in system
+facts plus any that condition scripts add; it is not Munki's NSPredicate. See
 [Conditional Items](Conditional-Items) and
 [Conditional Facts Reference](Conditional-Facts-Reference).
 
@@ -194,8 +196,9 @@ the Cimian source repository. See [The Cimian Repository](The-Cimian-Repository)
 
 **restart action** — the `restart_action` key, one of the literal, case-sensitive values
 `RequireRestart`, `RecommendRestart`, `RequireLogout` or `RecommendLogout`. In an automatic
-or bootstrap run a restart is actually performed, with a five-minute grace period; in a
-manual run it is only recommended. See [Supported pkgsinfo Keys](Supported-pkgsinfo-Keys).
+or bootstrap run either restart value restarts the machine after five minutes, and
+`RequireLogout` signs users out after a five-minute warning; in a manual run both are only
+recommended. `RecommendLogout` never signs anyone out. See [Supported pkgsinfo Keys](Supported-pkgsinfo-Keys).
 
 **run** — one execution of `managedsoftwareupdate`. Used interchangeably with **session**.
 

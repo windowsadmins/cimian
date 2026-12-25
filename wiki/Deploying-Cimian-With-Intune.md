@@ -19,11 +19,11 @@ Download the MSI for the architecture you are packaging, put it in a directory o
 and run Microsoft's Win32 Content Prep Tool against it:
 
 ```powershell
-$msi = (Get-ChildItem C:\pkg\cimian-x64\Cimian-*-x64.msi | Sort-Object Name -Descending | Select-Object -First 1)
+$msi = (Get-ChildItem C:\pkg\cimian-x64\CimianTools-x64-*.msi | Sort-Object Name -Descending | Select-Object -First 1)
 IntuneWinAppUtil.exe -c C:\pkg\cimian-x64 -s $msi.Name -o C:\pkg\out -q
 ```
 
-The artifact is named `Cimian-<yyyy.MM.dd.HHmm>-<arch>.msi`, and the datestamp changes
+The artifact is named `CimianTools-<arch>-<yyyy.MM.dd.HHmm>.msi`, and the datestamp changes
 every build, so note the exact name you wrapped — the app's command lines have to repeat it
 literally. The tool writes a `.intunewin` into the output directory.
 
@@ -34,11 +34,11 @@ no x86 build.
 
 Create a Win32 app from the `.intunewin` and configure it as follows.
 
-**Install command.** Replace `Cimian-<version>-x64.msi` with the exact file name you
+**Install command.** Replace `CimianTools-x64-<version>.msi` with the exact file name you
 wrapped:
 
 ```
-msiexec /i "Cimian-<version>-x64.msi" /qn /norestart /l*v "%ProgramData%\cimian_intune_install.log"
+msiexec /i "CimianTools-x64-<version>.msi" /qn /norestart /l*v "%ProgramData%\cimian_intune_install.log"
 ```
 
 **Uninstall command.** The ProductCode changes with every build, so a hardcoded GUID in
@@ -46,7 +46,7 @@ the uninstall command will be wrong as soon as you ship the next release. Uninst
 the package instead, again with the real file name:
 
 ```
-msiexec /x "Cimian-<version>-x64.msi" /qn /norestart
+msiexec /x "CimianTools-x64-<version>.msi" /qn /norestart
 ```
 
 **Install behaviour:** System. The MSI installs per-machine into
@@ -124,10 +124,9 @@ the repository — see [Updating Cimian](Updating-Cimian).
 
 **Deliver configuration separately from the app.** The client needs a repository URL before
 it can do anything. You can lay down `C:\ProgramData\ManagedInstalls\Config.yaml` from a
-script, or deliver the settings by policy — the client reads `SoftwareRepoURL`,
-`ClientIdentifier`, `InstallerTimeout` and `CacheRetentionDays` from
-`HKLM\SOFTWARE\Policies\Cimian`, and policy wins over the configuration file. That is the
-whole policy surface; other configuration keys are file-only. See
+script, or deliver the settings by policy — the client reads every key it uses from
+`HKLM\SOFTWARE\Policies\Cimian` under the same name as in `Config.yaml`, and policy wins
+over the configuration file. See
 [Configuring Clients With Intune](Configuring-Clients-With-Intune) and
 [Client Configuration](Client-Configuration).
 
@@ -150,7 +149,10 @@ The service deletes the flag before launching `managedsoftwareupdate`, so its
 disappearance is the acknowledgement that the run started. Only one triggered run happens
 at a time; if a run is already in flight the flag is left in place and fires on a later
 poll. The file's content is not required, but a line beginning `Args:` replaces the
-default arguments for that run.
+default arguments for that run. Only run-mode arguments such as `--auto`, `--checkonly`,
+`--installonly`, `--item` and `-v` are accepted there; a request with anything else is
+refused and does not run. The service also ignores these two files unless SYSTEM or an
+administrator owns them.
 
 Any MDM mechanism that can run a script as SYSTEM can create that file. In Intune, the
 usual vehicle is a remediation (proactive remediation) with a detection script that always

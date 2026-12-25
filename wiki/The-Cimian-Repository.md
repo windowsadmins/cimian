@@ -20,8 +20,10 @@ C:\CimianRepo\
   pkgsinfo\
 ```
 
-Those five directories are the whole repo. Cimian reads nothing else, and no other directory
-name is significant.
+Those five directories are what the tools work with. The client also reads one optional sixth,
+`client_resources\`, which holds the zip files that
+[brand Managed Software Center](client-resources-sync). No other directory name is
+significant.
 
 `pkgsinfo\` holds package metadata, one `.yaml` file per package version. `makecatalogs`
 scans it recursively, so you can nest subdirectories by vendor, category or team as you
@@ -61,14 +63,19 @@ slash trimmed, plus a literal path segment:
 | Catalog | `{SoftwareRepoURL}/catalogs/{name}.yaml` |
 | Icon | `{SoftwareRepoURL}/icons/{filename}` |
 | Package payload | `{SoftwareRepoURL}/pkgs/{installer.location}` |
+| Client resources | `{SoftwareRepoURL}/client_resources/{name}.zip` |
 
 With `SoftwareRepoURL: https://cimian.example.com/repo`, a manifest named `site_default`
 is fetched from `https://cimian.example.com/repo/manifests/site_default.yaml` and the payload
 above from `https://cimian.example.com/repo/pkgs/apps/ExampleApp-1.2.0.msi`.
 
 Only the icon filename is URL-encoded. Manifest and catalog names are interpolated into the
-URL raw, so a name containing a space or another character that needs escaping does not work.
-Keep manifest and catalog names to plain identifiers.
+URL raw, so a `#` or `?` in a name cuts the request short. Keep manifest and catalog names to
+plain identifiers.
+
+A client with `RepoFormat: plist` in its `Config.yaml` asks for catalogs and manifests without
+the `.yaml` extension and reads them as XML plists. See
+[Client Configuration](Client-Configuration).
 
 Names are also matched literally. `makecatalogs` buckets catalog names case-insensitively but
 writes the file under the first spelling it encounters, and the client requests exactly the
@@ -86,7 +93,7 @@ Any static web server is sufficient. Cimian needs no server-side application, no
 database. What it does need:
 
 **Direct GETs at exact paths.** The client never lists a directory, never asks for an index and
-never walks the tree. It requests only the four path shapes above. Directory listing can and
+never walks the tree. It requests only the path shapes above. Directory listing can and
 should be disabled.
 
 **Correct 404s.** The status code is load-bearing in one place: when resolving which manifest
@@ -107,11 +114,10 @@ A server that does not answer conditional requests makes every client re-downloa
 every run.
 
 **`HEAD` and byte ranges on payloads.** Before downloading a payload the client issues a `HEAD` to
-read `Content-Length` and check for `Accept-Ranges: bytes`. A failed `HEAD` is not fatal, but it
-costs you two things: interrupted downloads restart from zero instead of resuming, and the
-per-download timeout stays at the 10-minute default instead of being scaled up from the file size.
-For multi-gigabyte payloads that is the difference between a download that completes and one that
-is cancelled mid-transfer.
+read `Content-Length` and check for `Accept-Ranges: bytes`, which decide whether a partial
+download can be resumed and how far the 10-minute per-download timeout is scaled up for a large
+file. A failed `HEAD` is not fatal: the client takes both from the `GET` instead, but its first
+attempt then starts from zero even when an earlier run left a partial file.
 
 **Stable payload URLs.** A payload is verified against the SHA-256 in `installer.hash` after
 download and again before a cached copy is reused. Replacing the bytes at an existing path
@@ -164,7 +170,8 @@ importing anything:
 managedsoftwareupdate --checkonly -vv
 ```
 
-A run that resolves a manifest and loads a catalog with zero items has proved the whole path.
+A run that resolves the manifest has proved the path. The `Production` catalog does not exist
+until the first item is imported into it, so its download logs a warning until then.
 See [Getting Started](Getting-Started) and [Client Configuration](Client-Configuration).
 
 ## Configuring an admin workstation

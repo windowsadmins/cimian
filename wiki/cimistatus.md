@@ -26,7 +26,7 @@ it: a status line, a detail line, a percentage, and log output.
 It is started in two situations:
 
 - **By `cimiwatcher`**, after the watcher consumes a GUI-mode trigger file
-  (`.cimian.bootstrap`) that carried no `Args:` line. The watcher runs
+  (`.cimian.bootstrap`, at the root or in `triggers\`) that carried no `Args:` line. The watcher runs
   `cimistatus.exe` from the same directory as `managedsoftwareupdate.exe`, with
   no arguments.
 - **By `cimitrigger gui`**, which additionally makes sure the window ends up in
@@ -114,8 +114,8 @@ There is no named pipe. Loopback TCP is the only channel.
 | `C:\ProgramData\ManagedInstalls\LastRunTime.txt` | read and write |
 | `C:\ProgramData\ManagedInstalls\logs\` | read; opened in Explorer |
 | `C:\ProgramData\ManagedInstalls\logs\<session>\install.log` | read, tailed |
-| `C:\ProgramData\ManagedInstalls\.cimian.bootstrap` | written when it needs to request a run, and deleted again if unconsumed |
-| `C:\ProgramData\ManagedInstalls\.cimian.headless` | written when it needs to request a headless run |
+| `C:\ProgramData\ManagedInstalls\triggers\.cimian.bootstrap.<id>` | written when it needs to request a run, and deleted again if unconsumed |
+| `C:\ProgramData\ManagedInstalls\triggers\.cimian.headless.<id>` | written when it needs to request a headless run |
 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` → `AppsUseLightTheme` | read, at startup and when the user changes theme |
 
 There is no preferences file for `cimistatus`. In background mode it logs to the

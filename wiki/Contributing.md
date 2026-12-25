@@ -182,7 +182,7 @@ State first, in public terms:
   the problem. Rename the item to `ExampleApp` and the manifest to `WORKSTATION-01`.
 
 Then attach the evidence. The effective configuration, which shows the repository URL, client
-identifier, catalogs and cache state actually in use:
+identifier, catalogs and cache location actually in use:
 
 ```powershell
 & "$env:ProgramFiles\Cimian\managedsoftwareupdate.exe" --show-config

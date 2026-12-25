@@ -25,8 +25,14 @@ session reports:
 An exception that escapes the cascade is not swallowed. The item ends as status `error`
 with needs-action true and reason code `check_failed`, so a broken check causes an install
 attempt rather than a silent skip. The registry, file and status-script gates catch their own
-errors instead: those end as `error` too, but with needs-action false for the registry and
-file checks.
+errors instead: those end as `error` too, but with needs-action false.
+
+## Eligibility gates
+
+Before any detection runs, an item is left out of the run when its
+`supported_architectures` does not match the machine. An install or update is also skipped
+when the machine fails `minimum_os_version`, `maximum_os_version`, `minimum_cimian_version`
+or `installable_condition`. Removals are not subject to the last four.
 
 ## Evaluation order
 
@@ -207,7 +213,7 @@ installer type, and the split is deliberate:
 | `installer.type` | Result |
 |---|---|
 | empty, `nopkg`, `script` | **`installed`**, reason code `no_checks` — a script-only item with no detection is assumed done |
-| `msi`, `exe`, `nupkg`, `msix`, `copy`, anything else | **`pending`**, needs action, reason code `not_installed` |
+| `msi`, `exe`, `nupkg`, `msix`, `powershell`, anything else | **`pending`**, needs action, reason code `not_installed` |
 
 A script-only item with no checks that you expect to run every session will therefore run
 once and never again. Give it `installcheck_script`, `recurring: true`, or `OnDemand: true`
@@ -238,7 +244,9 @@ depending on what you actually want — see [On-Demand Items](On-Demand-Items).
   the product resolves in Add/Remove Programs at a current version, a declared `key_path`
   file must exist and be at or above the catalog version.
 - Across catalogs, **highest version wins, not catalog order**. If two catalogs both carry
-  the item, the client uses the higher version. See [Using Catalogs](Using-Catalogs).
+  the item, the client uses the higher version, except that an entry whose
+  `installable_condition` the machine meets is preferred over one it does not. See
+  [Using Catalogs](Using-Catalogs).
 - Between versions, `compare(catalog, installed) > 0` means update; anything else means no
   update. An unparseable version on either side compares equal, so it means no update.
 
@@ -382,9 +390,9 @@ install problem. Check these in order:
   false, so the item is never queued. Look for reason code `script_error`.
 - **A stale receipt with no other check.** Gate 8 believes its own record. If the software
   was removed outside Cimian, the receipt still says the current version is installed.
-- **A truncated session.** If a run is interrupted after the installer succeeds but before
-  post-install work completes, the receipt is written while the machine is not actually in
-  the intended state.
+- **A failed postinstall script.** For any installer type with a payload, a
+  `postinstall_script` that fails only logs a warning. The receipt is still written, even
+  though the machine may not be in the intended state.
 
 The reverse failure — an item that installs successfully every single run — is the same
 class of defect seen from the other side, and is handled by

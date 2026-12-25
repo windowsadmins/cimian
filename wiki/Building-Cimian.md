@@ -61,10 +61,11 @@ solution, publish every tool for both architectures, sign if a certificate is
 configured, then build the MSI and the NuGet package for each architecture.
 
 `build.ps1` decides on signing without being asked. It reads `CIMIAN_CERT_SUBJECT`
-and `CIMIAN_CERT_CN` from a `.env` file in the repository root — see `.env.example`
+from a `.env` file in the repository root — see `.env.example`
 — and looks for a matching certificate with a private key, first in the current
 user's store, then in the machine store. With no `.env` and no match, it logs a
-warning and continues, producing unsigned artifacts. To skip the search entirely:
+warning and continues, producing unsigned artifacts; with an explicit `-Sign` it fails
+instead. To skip the search entirely:
 
 ```
 .\build.ps1 -NoSign
@@ -134,8 +135,8 @@ dotnet build CimianTools.sln --configuration Release
 |---|---|
 | `release\x64\` | The complete x64 publish tree: every tool, plus the Managed Software Center application and its companion files. |
 | `release\arm64\` | The same for arm64. |
-| `release\Cimian-<version>-<arch>.msi` | The installer. |
-| `release\CimianTools-<arch>.<version>.nupkg` | The NuGet package, with the publish tree under `tools\`. |
+| `release\CimianTools-<arch>-<version>.msi` | The installer. |
+| `release\CimianTools-<arch>-<version>.nupkg` | The NuGet package, with the publish tree under `tools\`. |
 
 The version is a calendar stamp. The MSI name uses `yyyy.MM.dd.HHmm`; the NuGet
 package uses the shorter `yy.M.d.HHmm` form of the same moment. Pin it with `-ReleaseVersion`, which requires the `yyyy.MM.dd.HHmm` form

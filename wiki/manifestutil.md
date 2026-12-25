@@ -1,8 +1,8 @@
 # manifestutil
 
 `manifestutil` creates manifest files in the repo and adds or removes items from
-their four package sections. It also edits the client's local self-service
-manifest. It is a small, flag-driven tool: everything it cannot do — includes,
+their four package sections. It can also file self-service requests on the client
+it runs on. It is a small, flag-driven tool: everything it cannot do — includes,
 catalogs, conditional items — you do by editing the manifest YAML directly. This
 page covers every option and shows the edits you will actually make.
 
@@ -18,7 +18,8 @@ manifestutil [-l|--list-manifests] [-n|--new-manifest <name>]
 
 `manifestutil` has no subcommands and no interactive mode. Every invocation is a
 single non-interactive action, safe to script; it never prompts and never opens
-an editor. Run it with no options and it prints a one-line hint and exits 0.
+an editor. Run it with no options and it prints a short hint and exits 0, provided it
+can read a repo path (see below); without one it exits 1.
 
 ## Options
 
@@ -30,8 +31,8 @@ an editor. Run it with no options and it prints a one-line hint and exits 0.
 | `--add-pkg` | `-a` | package | — | Add an item to `--manifest`. |
 | `--remove-pkg` | `-r` | package | — | Remove an item from `--manifest`. |
 | `--section` | `-s` | section | `managed_installs` | Which section `--add-pkg` and `--remove-pkg` act on. |
-| `--selfservice-request` | — | package | — | Add a package to the local self-service manifest. |
-| `--selfservice-remove` | — | package | — | Remove a package from the local self-service manifest. |
+| `--selfservice-request` | — | package | — | Request a package through self-service on this computer. |
+| `--selfservice-remove` | — | package | — | Withdraw a self-service request on this computer. |
 | `--config` | `-c` | path | `%ProgramData%\ManagedInstalls\Config.yaml` | Configuration file to read `RepoPath` from. |
 | `-V` | — | — | — | Print `manifestutil version <n>` and exit. |
 | `--version` | — | — | — | Print the build version and exit. |
@@ -221,32 +222,31 @@ See [managedsoftwareupdate](managedsoftwareupdate) and
 
 ## Self-service requests
 
-`--selfservice-request` and `--selfservice-remove` do not touch the repo. They
-edit `%ProgramData%\ManagedInstalls\SelfServeManifest.yaml` on the machine you run
-them on — the same file Managed Software Center writes when a user installs or
-removes an optional item.
+`--selfservice-request` and `--selfservice-remove` do not touch the repo. They file a request
+on the machine you run them on, the same way Managed Software Center does: a small file in
+`%ProgramData%\ManagedInstalls\selfservice\`, which users can add to without elevation. On its
+next run `managedsoftwareupdate` merges the request into
+`%ProgramData%\ManagedInstalls\SelfServeManifest.yaml` and deletes the file.
 
 ```
 manifestutil --selfservice-request ExampleApp
 ```
 
-The package is appended to that file's `managed_installs` list and the tool
-prints `Package will be processed on next 'managedsoftwareupdate' run.` If it was
-already listed you get `Package 'ExampleApp' is already in self-service manifest`
-and exit 0.
+The tool prints `Requested 'ExampleApp'` and
+`Package will be processed on next 'managedsoftwareupdate' run.`
 
 ```
 manifestutil --selfservice-remove ExampleApp
 ```
 
-Removal takes the package out of both the `managed_installs` and
-`optional_installs` lists of the self-service manifest. Removing something that
-was never there prints `was not in self-service manifest` and exits 0.
+This withdraws the request: the package is taken out of the `managed_installs`,
+`managed_uninstalls` and `optional_installs` lists of the self-service manifest. The tool prints
+`Withdrew the request for 'ExampleApp'`, and the change takes effect on the next run.
 
-Writing under `%ProgramData%\ManagedInstalls` normally requires an elevated shell.
-Requesting a package here does not make it installable: it still has to be offered
-to that client as an optional install by a manifest. See
-[Optional Installs And Self Service](Optional-Installs-And-Self-Service).
+A package name that is empty, longer than 256 characters or contains control characters is
+rejected with exit 1. Requesting a package here does not make it installable: it has to be
+offered to that client as an optional install by a manifest, and a request for anything else
+is dropped. See [Optional Installs And Self Service](Optional-Installs-And-Self-Service).
 
 ## Order of evaluation
 
@@ -282,6 +282,7 @@ manifestutil --manifest WORKSTATION-01 --add-pkg ExampleApp
 | 1 | `<RepoPath>\manifests` does not exist. |
 | 1 | `--new-manifest` names a manifest that already exists. |
 | 1 | The manifest named by `--manifest` does not exist. |
+| 1 | A self-service package name is invalid. |
 
 ## Limitations
 
