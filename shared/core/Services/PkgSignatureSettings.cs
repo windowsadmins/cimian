@@ -13,23 +13,41 @@ public sealed class PkgSignatureSettings
     [YamlMember(Alias = "PkgRequireSignature")]
     public bool PkgRequireSignature { get; set; }
 
+    /// <summary>Never null: a blank key in Config.yaml means no signer.</summary>
     [YamlMember(Alias = "PkgAllowedSigners")]
-    public List<string> PkgAllowedSigners { get; set; } = new();
+    public List<string> PkgAllowedSigners
+    {
+        get => _allowedSigners;
+        set => _allowedSigners = value ?? new();
+    }
+
+    private List<string> _allowedSigners = new();
+
+    /// <summary>Reads the settings of this computer.</summary>
+    public static PkgSignatureSettings Load() => Load(
+        CimianPaths.ConfigYaml,
+        path => ManagedInstallsSecurity.IsSafeToExecute(path, out var reason) ? null : reason,
+        SettingsLayers.ReadMachineKey(SettingsLayers.MachineSettingsRegistryPath),
+        SettingsLayers.ReadMachineKey(SettingsLayers.PolicyRegistryPath));
 
     /// <summary>
-    /// Reads the settings of this computer. A Config.yaml that exists but cannot be read,
-    /// parsed or trusted requires a signature and accepts no signer.
+    /// Without a Config.yaml a signature is required and no signer accepted, except for what
+    /// policy or machine settings supply: the client does not run on built-in defaults
+    /// either. A file that cannot be read, parsed or trusted refuses every package.
     /// </summary>
-    public static PkgSignatureSettings Load()
+    internal static PkgSignatureSettings Load(
+        string path,
+        Func<string, string?> untrusted,
+        IReadOnlyDictionary<string, object>? machineSettings,
+        IReadOnlyDictionary<string, object>? policy)
     {
-        var path = CimianPaths.ConfigYaml;
-        var settings = new PkgSignatureSettings();
+        var settings = new PkgSignatureSettings { PkgRequireSignature = true };
         var refused = false;
         try
         {
             if (File.Exists(path))
             {
-                if (!ManagedInstallsSecurity.IsSafeToExecute(path, out var reason))
+                if (untrusted(path) is { } reason)
                 {
                     throw new InvalidOperationException(reason);
                 }
@@ -42,10 +60,8 @@ public sealed class PkgSignatureSettings
             refused = true;
         }
 
-        SettingsLayers.Apply(settings, SettingsLayers.ReadMachineKey(SettingsLayers.MachineSettingsRegistryPath),
-            SettingsLayers.MachineSettingsSource, warn: ConsoleLogger.Warn);
-        SettingsLayers.Apply(settings, SettingsLayers.ReadMachineKey(SettingsLayers.PolicyRegistryPath),
-            SettingsLayers.PolicySource, warn: ConsoleLogger.Warn);
+        SettingsLayers.Apply(settings, machineSettings, SettingsLayers.MachineSettingsSource, warn: ConsoleLogger.Warn);
+        SettingsLayers.Apply(settings, policy, SettingsLayers.PolicySource, warn: ConsoleLogger.Warn);
 
         if (refused)
         {

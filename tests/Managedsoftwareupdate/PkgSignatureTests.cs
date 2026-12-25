@@ -346,4 +346,72 @@ public sealed class PkgSignatureTests : IDisposable
         Assert.True(settings.PkgRequireSignature);
         Assert.Equal(["ABC"], settings.PkgAllowedSigners);
     }
+
+    [Fact]
+    public void BlankAllowedSignersKey_MeansNoSigner()
+    {
+        var parsed = PkgSignatureSettings.Parse("PkgRequireSignature: true\nPkgAllowedSigners:\n");
+        Assert.Empty(parsed.PkgAllowedSigners);
+        Assert.Empty(new CimianConfig { PkgAllowedSigners = null! }.PkgAllowedSigners);
+
+        using var signer = Certificate();
+        var scheduled = Scheduled(Package(Sign(signer, Files()), Files()));
+        Assert.Null(SelfUpdateService.PrepareInstaller(scheduled.Flag, scheduled.Metadata, parsed,
+            Path.Combine(_dir, "staging"), _ => null, _ => { }, new X509Certificate2Collection(signer)));
+    }
+
+    private PkgSignatureSettings Settings(string? yaml, Dictionary<string, object>? policy = null)
+    {
+        var path = Path.Combine(_dir, $"{Guid.NewGuid():N}.yaml");
+        if (yaml != null) File.WriteAllText(path, yaml);
+        return PkgSignatureSettings.Load(path, _ => null, null, policy);
+    }
+
+    [Fact]
+    public void MissingConfig_RequiresASignatureFromNobody()
+    {
+        var settings = Settings(yaml: null);
+
+        Assert.True(settings.PkgRequireSignature);
+        Assert.Empty(settings.PkgAllowedSigners);
+    }
+
+    [Fact]
+    public void MissingConfig_TakesWhatPolicySupplies()
+    {
+        Assert.False(Settings(null, new() { ["PkgRequireSignature"] = 0 }).PkgRequireSignature);
+
+        var named = Settings(null, new() { ["PkgAllowedSigners"] = new[] { "ABC" } });
+        Assert.True(named.PkgRequireSignature);
+        Assert.Equal(["ABC"], named.PkgAllowedSigners);
+    }
+
+    [Fact]
+    public void PresentConfigWithoutTheKey_DoesNotRequireASignature() =>
+        Assert.False(Settings("SoftwareRepoURL: https://example.com\n").PkgRequireSignature);
+
+    [Theory]
+    [InlineData("pkg")]
+    [InlineData("nupkg")]
+    public void DetachedSelfUpdate_RunsThePreparedFile(string type)
+    {
+        var sbin = Path.Combine(_dir, "installer.exe");
+        File.WriteAllText(sbin, "");
+        var prepared = Path.Combine(_dir, "staging", "prepared.pkg");
+
+        var command = SelfUpdateService.DetachedCommand(type, prepared, _ => { }, sbin);
+
+        Assert.Equal($"--pkg \"{prepared}\" --target / --verbose", command!.Value.Arguments);
+    }
+
+    [Fact]
+    public void SelfUpdate_NupkgTypedPkgFile_IsStagedAndChecked()
+    {
+        using var signer = Certificate();
+        var package = Package(Sign(signer, Files()), Files());
+        var scheduled = Scheduled(package);
+        scheduled.Metadata.InstallerType = "nupkg";
+
+        Assert.NotEqual(package, Prepare(scheduled, signer));
+    }
 }

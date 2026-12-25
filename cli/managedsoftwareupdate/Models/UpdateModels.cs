@@ -144,7 +144,13 @@ public class CimianConfig
     /// SHA-256) or full certificate subjects. Empty means no signer is accepted.
     /// </summary>
     [YamlMember(Alias = "PkgAllowedSigners")]
-    public List<string> PkgAllowedSigners { get; set; } = new();
+    public List<string> PkgAllowedSigners
+    {
+        get => _pkgAllowedSigners;
+        set => _pkgAllowedSigners = value ?? new();
+    }
+
+    private List<string> _pkgAllowedSigners = new();
 
     [YamlMember(Alias = "AutoRemove")]
     public bool AutoRemove { get; set; }
