@@ -844,6 +844,13 @@ public class CatalogService : IDisposable
     }
 
     /// <summary>
+    /// Whether a dependent is removed before the item it requires: it has to be installed, and
+    /// not already on its way out, which is what stops items that require each other from looping.
+    /// </summary>
+    public static bool ShouldRemoveDependentFirst(string dependentName, List<string> installedItems, ISet<string> removing) =>
+        !removing.Contains(dependentName) && IsItemInstalled(dependentName, installedItems);
+
+    /// <summary>
     /// Splits an item name that may contain a version suffix.
     /// Handles formats like "itemname-1.0.0" or "itemname--1.0.0"
     /// Migrated from Go: catalog.SplitNameAndVersion() - catalog.go lines 393-424

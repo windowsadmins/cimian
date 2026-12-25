@@ -886,6 +886,16 @@ public class PredicateEngineTests
 
     #region Helper Methods
 
+    [Theory]
+    [InlineData(new[] { "Production", "Design" }, true)]
+    [InlineData(new[] { "Production" }, false)]
+    public async Task EvaluateCondition_In_MatchesWhenAnyValueOfAListFactIsListed(string[] catalogs, bool expected)
+    {
+        var facts = CreateFacts(catalogs: catalogs);
+        var result = await _engine.EvaluateConditionAsync("catalogs IN ['Design', 'QA']", facts);
+        result.Should().Be(expected);
+    }
+
     private static SystemFacts CreateFacts(
         string hostname = "TEST-PC",
         string arch = "x64",
