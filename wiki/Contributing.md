@@ -117,7 +117,7 @@ You need PowerShell 7 or later and the .NET 10 SDK that `global.json` pins (10.0
 continuous integration installs; the `cimipkg` submodule pins preview
 `Microsoft.Extensions.Logging` packages.
 
-The three commands continuous integration runs, in order. Run all three locally before proposing
+The four commands continuous integration runs, in order. Run all four locally before proposing
 a change:
 
 ```powershell
@@ -132,7 +132,11 @@ dotnet build CimianTools.sln --configuration Release --no-restore
 dotnet test tests/Cimian.Tests.csproj --configuration Release --no-build
 ```
 
-That is the whole of CI. It builds and tests; it does not run `build.ps1`, does not produce an
+```powershell
+.\tests\scripts\Test-BuildAndInstallScripts.ps1
+```
+
+That is the whole of CI. It builds and tests; it does not run `build.ps1` end to end, does not produce an
 MSI, and does not run the smoke test.
 
 To produce runnable binaries, use the build script rather than `dotnet publish` — it forces the
