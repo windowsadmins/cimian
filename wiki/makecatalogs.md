@@ -133,14 +133,25 @@ These print a warning and do not affect the exit code:
   `minimum_cimian_version` and `installable_condition`. A client keeps only one of them. The warning names every file.
   Items that share only `All.yaml` are not reported.
 
-### What is never checked
+### Keys, values and references
 
-- **Unknown keys.** They are copied into the catalog as they are, with no warning, so a
-  misspelled key looks like any other.
+These also print a warning, leave the catalog as it is and do not affect the exit code:
+
+- **Unknown keys**, at the top level and inside `installer`, `uninstaller`, `installs`,
+  `check`, `install_window` and `unused_software_removal_info`. A near miss names the key
+  you probably meant, such as `OnDemand` for `on_demand`. Keys starting with an underscore
+  and `notes` are yours to use.
+- **`installer.arguments`**, which clients do not read. Use `args`.
+- **Unrecognised values** of `restart_action` and `restart_action_for_uninstall` (spelling
+  and capitals matter), `installer.type`, the `type` of an `uninstaller` or `installs`
+  entry, and `supported_architectures`.
+- **An `installs` entry** with no type and nothing to identify it.
+- **`requires` and `update_for` targets** that no pkgsinfo in the repo provides.
+
+### What is never checked
 - **Catalog names.** A `catalogs:` entry that no manifest references simply
   creates a catalog file nobody downloads.
-- **Icons, categories, `requires` targets, `update_for` targets.** None are
-  resolved or verified.
+- **Icons, categories and script contents.** None are resolved or verified.
 
 ## What it writes
 
@@ -204,9 +215,10 @@ including a description-only change — clears suppression. See
 
 ## Unknown and newer keys are carried
 
-`makecatalogs` copies a key it does not know into the catalog as it is, at any depth, with no
-warning. A key that only a newer client understands therefore works before `makecatalogs`
-learns about it. A misspelled key is carried too, and does nothing on any client. Admin
+`makecatalogs` copies a key it does not know into the catalog as it is, at any depth, and
+[warns about it](#keys-values-and-references). A key that only a newer client understands
+therefore works before `makecatalogs` learns about it. A misspelled key is carried too, and
+does nothing on any client. Admin
 `notes`, [`variables`](Introduction-To-pkgsinfo-Files#variables) (already substituted by then)
 and top-level keys that start with an underscore, such as `_metadata`, stay out.
 
@@ -299,7 +311,7 @@ where the file sits on disk.
   folders are skipped.
 - Payload, hash and size failures, a missing `name` or `version`, and duplicates do not
   affect the exit code, so an automated run passes with them.
-- Unknown keys are copied into the catalog without a warning.
+- Unknown keys and unrecognised values are warned about but still published.
 - `--hash_check` reads every payload in the repo in full; on a large repo
   this reads the whole `pkgs\` tree.
 

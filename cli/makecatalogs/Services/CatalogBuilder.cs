@@ -623,6 +623,8 @@ public class CatalogBuilder
                 warnings = VerifyPayloads(repoPath, items, hashCheck);
             }
 
+            warnings.AddRange(PkgsInfoChecks.Check(items));
+
             // Stamp per-item loop fingerprints before the items are fanned out into
             // catalogs (the same instance appears in "All" and in each named catalog,
             // so this has to happen once, up front).

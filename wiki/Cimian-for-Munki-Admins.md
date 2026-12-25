@@ -270,11 +270,10 @@ unrelated MSI packaging key.)
 reported as externally managed, and no action of any kind is taken on them. See
 [Managed Profiles And Managed Apps](Managed-Profiles-And-Managed-Apps).
 
-**`makecatalogs` validates little.** It leaves out a pkgsinfo with no `name`, and warns about
-a missing `version` and about two items in one catalog that clients cannot tell apart. It does
-not check `installs` entries, architecture strings, `restart_action` spellings or version
-strings. Apart from `supersedes`, a key it does not know is copied into the catalog with no warning, so a misspelled
-key looks like any other and does nothing on the client.
+**`makecatalogs` only warns.** Like Munki's it warns about a missing installer, and it also
+warns about unknown or misspelled keys, unrecognised values and `requires` or `update_for`
+targets that do not exist. It still publishes the item. It does not check version strings or
+script contents. See [makecatalogs](makecatalogs#what-it-validates).
 
 **`makecatalogs --hash_check` is slow.** It compares each payload's SHA-256 with
 `installer.hash`, the same digest the client verifies, and so reads every payload in full. It
