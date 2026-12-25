@@ -85,7 +85,11 @@ These behave as you expect: `name`, `display_name`, `version`, `description`, `c
 `minimum_os_version`, `maximum_os_version`, `blocking_applications`, `unattended_install`,
 `unattended_uninstall`, `force_install_after_date`, `precache`, `installs`,
 `preinstall_script`, `postinstall_script`, `preuninstall_script`, `postuninstall_script`,
-`installcheck_script`, `uninstallcheck_script`, `restart_action`, and `OnDemand`.
+`installcheck_script`, `uninstallcheck_script`, `restart_action`, `installed_size`, and `OnDemand`.
+
+`installed_size` is in kilobytes, as in Munki. With it, an item is deferred unless the download,
+the installed size and 100 MB are free. Without it, twice `installer.size` must be free. Cimian's
+import tools do not fill it in; add it by hand.
 
 `installcheck_script` keeps Munki's polarity: **exit 0 means the install is needed**, a
 non-zero exit means it is not. Note that this is the inverse of an Intune Win32 detection
