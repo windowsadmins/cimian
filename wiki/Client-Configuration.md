@@ -115,7 +115,7 @@ configurable from this file. See [Logging](Logging).
 | `SbinInstallerPath` | string | none | Explicit path to the sbin installer executable. When unset, Cimian looks in `C:\Program Files\sbin\installer.exe` and then `C:\Program Files (x86)\sbin\installer.exe`. This key is not consulted by the self-update path, which always uses the first of those two literal paths. |
 | `SbinInstallerTargetRoot` | string | `/` | Value passed to the sbin installer's `--target` argument. |
 | `ForceChocolatey` | bool | `false` | Never use the sbin installer. A `.nupkg` goes straight to Chocolatey, and a `cimipkg`-built MSI goes to `msiexec`. |
-| `PkgRequireSignature` | bool | `false` | Fail a `.pkg` install whose package signature does not verify. An unsigned package still installs. |
+| `PkgRequireSignature` | bool | `false` | Fail a `.pkg` install whose package signature is missing or does not verify. Other installer types are not checked. |
 
 A `.nupkg` payload is installed with the sbin installer when it is present and
 working, and with Chocolatey (`%ProgramData%\chocolatey\bin\choco.exe`) only if the
