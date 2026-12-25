@@ -1518,7 +1518,7 @@ public class UpdateEngine : IDisposable
                     {
                         // Munki 7 processRemoval: in the catalog, removable, and installed.
                         var decision = DecideSelfServeRemoval(catalogItem,
-                            () => _statusService.CheckUninstallStatus(catalogItem, _config.CachePath).NeedsAction,
+                            () => CheckRemovalStatus(catalogItem!).NeedsAction,
                             out var selfServeReason);
                         if (decision == SelfServeRemovalDecision.Remove)
                         {
@@ -1535,7 +1535,7 @@ public class UpdateEngine : IDisposable
                     {
                         // Check before removing: an item that is already gone would
                         // otherwise run its uninstaller and postuninstall_script every run.
-                        var removalStatus = _statusService.CheckUninstallStatus(catalogItem, _config.CachePath);
+                        var removalStatus = CheckRemovalStatus(catalogItem);
                         ConsoleLogger.Detail($"    CheckUninstallStatus for {item.Name}: NeedsAction={removalStatus.NeedsAction}, Status={removalStatus.Status}, Reason={removalStatus.Reason}");
                         _sessionLogger?.LogStatusCheck(
                             catalogItem.Name, catalogItem.Version, removalStatus.Status,
@@ -3670,6 +3670,55 @@ public class UpdateEngine : IDisposable
                 });
                 continue;
             }
+            // An item to be removed that this run neither removed nor queued is not
+            // necessarily gone: it may be uninstallable: false or otherwise refused.
+            if (!hadOutcome
+                && catItem != null
+                && action == "uninstall"
+                && !toUninstallNames.Contains(key))
+            {
+                if (!_checkedRemoval.TryGetValue(catItem.Name, out var removal))
+                    removal = CheckRemovalStatus(catItem);
+
+                var checkFailed = removal.Status == "error";
+                // The removal check also answers "nothing to remove" for a copy that is
+                // there but out of date, so ask the install check what it saw.
+                var leftBehind = false;
+                if (!removal.NeedsAction && !checkFailed && string.IsNullOrEmpty(catItem.UninstallcheckScript))
+                {
+                    if (!_checkedStatus.TryGetValue(catItem.Name, out var installCheck))
+                    {
+                        installCheck = _statusService.CheckStatus(catItem, "install", _config.CachePath);
+                        RememberStatus(catItem.Name, installCheck);
+                    }
+                    leftBehind = installCheck.ReasonCode is Cimian.Core.Models.StatusReasonCode.VersionOutdated
+                        or Cimian.Core.Models.StatusReasonCode.UpdateAvailable
+                        or Cimian.Core.Models.StatusReasonCode.HashMismatch;
+                }
+
+                if (removal.NeedsAction || checkFailed || leftBehind)
+                {
+                    var queuable = removal.NeedsAction && catItem.IsUninstallable();
+                    var reason = checkFailed ? removal.Reason
+                        : catItem.IsUninstallable() ? "Still installed, and not removed this run"
+                        : "Still installed: it is uninstallable: false, or has no way to be removed";
+                    items.Add(new SessionPackageInfo
+                    {
+                        Name = mi.Name,
+                        Version = version,
+                        Status = checkFailed ? "Warning" : queuable ? "Pending Removal" : "Installed",
+                        ItemType = itemType,
+                        DisplayName = displayName,
+                        InstalledVersion = removal.InstalledVersion ?? ResolveInstalledVersion(mi.Name, null, version),
+                        WarningMessage = checkFailed ? reason : null,
+                        StatusReason = reason,
+                        StatusReasonCode = leftBehind ? _checkedStatus[catItem.Name].ReasonCode : removal.ReasonCode,
+                        DetectionMethod = removal.DetectionMethod
+                    });
+                    continue;
+                }
+            }
+
             var status = SessionItemStatusResolver.Resolve(
                 hadOutcome ? outcome : null,
                 isPendingInstall:   toInstallNames.Contains(key),
@@ -4201,6 +4250,12 @@ public class UpdateEngine : IDisposable
         _checkedStatus[name] = status;
         RememberInstalledVersion(name, status);
     }
+
+    /// <summary>This run's removal check for each managed_uninstalls item.</summary>
+    private readonly Dictionary<string, StatusCheckResult> _checkedRemoval = new(StringComparer.OrdinalIgnoreCase);
+
+    private StatusCheckResult CheckRemovalStatus(CatalogItem item) =>
+        _checkedRemoval[item.Name] = _statusService.CheckUninstallStatus(item, _config.CachePath);
 
     /// <summary>
     /// Whether some version of the item is installed, by this run's status check. Used for

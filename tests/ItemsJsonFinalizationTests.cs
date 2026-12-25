@@ -267,6 +267,99 @@ public class ItemsJsonFinalizationTests
         }
     }
 
+    // ── items.json: reasons, history and ids ────────────────────────────────
+
+    [Fact]
+    public void GenerateCurrentItems_CarriesTheStatusCheckReason()
+    {
+        using var fixture = new SessionsFixture();
+
+        var record = new DataExporter(fixture.BaseDir).GenerateCurrentItemsFromPackagesInfo(
+            new List<SessionPackageInfo>
+            {
+                new()
+                {
+                    Name = "Foo",
+                    Status = "Pending Install",
+                    StatusReason = "File not found",
+                    StatusReasonCode = StatusReasonCode.NotInstalled,
+                    DetectionMethod = Cimian.Core.Models.DetectionMethod.File
+                }
+            }).Single();
+
+        Assert.Equal("File not found", record.StatusReason);
+        Assert.Equal(StatusReasonCode.NotInstalled, record.StatusReasonCode);
+        Assert.Equal(Cimian.Core.Models.DetectionMethod.File, record.DetectionMethod);
+    }
+
+    [Fact]
+    public void GenerateCurrentItems_IdIsTheSameInEveryRun()
+    {
+        using var fixture = new SessionsFixture();
+
+        var record = new DataExporter(fixture.BaseDir).GenerateCurrentItemsFromPackagesInfo(
+            new List<SessionPackageInfo> { new() { Name = "Foo", Status = "Installed" } }).Single();
+
+        // A literal, because a per-process string hash is consistent within one test run.
+        Assert.Equal("pkg_2c26b46b", record.Id);
+    }
+
+    [Fact]
+    public void GenerateCurrentItems_ReadsHistoryFromTheNestedSessionDirectories()
+    {
+        using var fixture = new SessionsFixture();
+        var yesterday = DateTime.Now.AddDays(-1).ToString("yyyy-MM-dd");
+        var today = DateTime.Now.ToString("yyyy-MM-dd");
+        fixture.WriteSession(Path.Combine(yesterday, "0900"),
+            EventLine("install", "started", "Foo", "1.0"),
+            EventLine("install", "failed", "Foo", "1.0"));
+        fixture.WriteSession(Path.Combine(today, "0000"),
+            StatusCheckEventLine("Foo", packageVersion: "2.0", installedVersion: "1.0"),
+            EventLine("install", "started", "Foo", "2.0"),
+            EventLine("install", "completed", "Foo", "2.0"));
+
+        // The running session holds its events.jsonl open while the report is written.
+        using var open = new FileStream(Path.Combine(fixture.BaseDir, today, "0000", "events.jsonl"),
+            FileMode.Open, FileAccess.Write, FileShare.Read);
+
+        var record = new DataExporter(fixture.BaseDir).GenerateCurrentItemsFromPackagesInfo(
+            new List<SessionPackageInfo>
+            {
+                new() { Name = "Foo", Version = "2.0", InstalledVersion = "2.0", Status = "Installed" }
+            }).Single();
+
+        Assert.Equal(new[] { $"{yesterday}-0900", $"{today}-0000" },
+            record.RecentAttempts!.Select(a => a.SessionId));
+        Assert.Equal(new[] { "failed", "completed" }, record.RecentAttempts!.Select(a => a.Status));
+        Assert.Equal(2, record.InstallCount);
+        Assert.Equal(1, record.FailureCount);
+    }
+
+    /// <summary>
+    /// A reader takes the last attempt's status over current_status for an item with no
+    /// version to compare, so history is left off such an item unless it is in error.
+    /// </summary>
+    [Theory]
+    [InlineData("Removed", null, false)]
+    [InlineData("Pending Install", null, false)]
+    [InlineData("failed", null, true)]
+    public void GenerateCurrentItems_ListsHistoryOnlyWhereItCannotReplaceTheStatus(
+        string status, string? installedVersion, bool listed)
+    {
+        using var fixture = new SessionsFixture();
+        fixture.WriteSession(Path.Combine(DateTime.Now.ToString("yyyy-MM-dd"), "0000"),
+            EventLine("install", "completed", "Foo", "2.0"));
+
+        var record = new DataExporter(fixture.BaseDir).GenerateCurrentItemsFromPackagesInfo(
+            new List<SessionPackageInfo>
+            {
+                new() { Name = "Foo", Version = "2.0", InstalledVersion = installedVersion, Status = status }
+            }).Single();
+
+        Assert.Equal(listed, record.RecentAttempts!.Count > 0);
+        Assert.Equal(1, record.InstallCount);
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────────
 
     // ── installed_version: what is on the machine, not what the catalog targets ──
