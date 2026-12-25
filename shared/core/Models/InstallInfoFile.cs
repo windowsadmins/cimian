@@ -107,6 +107,10 @@ public class InstallInfoItem
 
     [YamlMember(Alias = "precached")]
     public bool Precached { get; set; }
+
+    /// <summary>Applications the GUI asks the user to quit before installing.</summary>
+    [YamlMember(Alias = "blocking_applications")]
+    public List<string>? BlockingApplications { get; set; }
 }
 
 /// <summary>
