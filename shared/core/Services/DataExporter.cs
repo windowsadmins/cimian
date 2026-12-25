@@ -1594,19 +1594,6 @@ public class DataExporter
             }
         }
 
-        // Scenario 4: Successful reinstall loop - installer succeeds every run but
-        // installcheck keeps failing (e.g., stale MD5/version in pkginfo)
-        if (successCount >= 3 && uniqueSessions >= 3)
-        {
-            return (true, new InstallLoopDetail
-            {
-                DetectionCriteria = $"Package successfully installed {successCount} times across {uniqueSessions} sessions (installcheck keeps failing)",
-                LoopStartSession = recentInstalls.First().SessionId,
-                SuspectedCause = "installer_reports_success_but_app_not_detected",
-                Recommendation = "Check pkginfo installs array: MD5 hash or version may be stale/mismatched causing installcheck to always fail; regenerate with makepkginfo"
-            });
-        }
-
         return (false, null);
     }
 

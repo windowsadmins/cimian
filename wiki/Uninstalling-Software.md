@@ -25,7 +25,8 @@ All five then go through the same removal machinery.
 A `managed_uninstalls` item is only queued while it is still present. If the pkgsinfo has an
 `uninstallcheck_script`, that decides (exit 0 means removal is needed); otherwise the install
 detection does, and an item it reports as not installed is skipped rather than removed again
-every run. A detection error also skips removal for that run. See
+every run. A copy at another version than the catalog's still counts as installed, except
+where an `installcheck_script` decides. A detection error also skips removal for that run. See
 [Scripts In pkgsinfo](Scripts-In-pkgsinfo).
 
 ### Manifest precedence beats intent
