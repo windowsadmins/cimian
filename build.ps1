@@ -1734,10 +1734,15 @@ try {
         }
         
         # TODO(pkg-sunset): Remove .pkg package build block
-        # .pkg packages (always created in full builds)
-        if (-not $MsiOnly -and -not $NupkgOnly) {
+        # .pkg packages, only when asked for: a full build, and so a release, has none
+        if (($PkgOnly -or $PackageOnly) -and -not $MsiOnly -and -not $NupkgOnly) {
+            $failedPkgArchs = @()
             foreach ($arch in $archs) {
                 $pkgPath = Build-PkgPackage -Architecture $arch -Version $version -Sign:$shouldSign -Thumbprint $actualThumbprint
+                if (-not $pkgPath) { $failedPkgArchs += $arch }
+            }
+            if ($failedPkgArchs.Count -gt 0) {
+                throw ".pkg package failed for: $($failedPkgArchs -join ', ')"
             }
         }
         

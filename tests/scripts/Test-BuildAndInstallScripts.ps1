@@ -88,6 +88,43 @@ try {
         Assert-True ($package -and (Test-Path $package)) 'Build-PkgPackage produces a .pkg'
     }
     finally { Pop-Location }
+
+    # ── build.ps1 .pkg step ──────────────────────────────────────────────────
+    $step = Get-Section 'build.ps1' '# TODO(pkg-sunset): Remove .pkg package build block' '# IntuneWin packages (if requested)'
+    function Build-PkgPackage {
+        param($Architecture, $Version, [switch]$Sign, $Thumbprint)
+        $script:packaged += $Architecture
+        if ($Architecture -ne $script:failingArch) { "release\CimianTools-$Architecture.pkg" }
+    }
+    # Runs the step as build.ps1 would with the given switch; returns what it threw.
+    function Invoke-PkgStep([string[]]$Switch, [string]$FailingArch) {
+        $script:packaged = @()
+        $script:failingArch = $FailingArch
+        $PkgOnly = $Switch -contains 'PkgOnly'
+        $PackageOnly = $Switch -contains 'PackageOnly'
+        $MsiOnly = $Switch -contains 'MsiOnly'
+        $NupkgOnly = $Switch -contains 'NupkgOnly'
+        $archs = @('x64', 'arm64')
+        try { . $step } catch { "$_" }
+    }
+
+    $null = Invoke-PkgStep ''
+    Assert-True ($script:packaged.Count -eq 0) 'a full build, as releases run it, makes no .pkg'
+    foreach ($switch in 'MsiOnly', 'NupkgOnly') {
+        $null = Invoke-PkgStep $switch
+        Assert-True ($script:packaged.Count -eq 0) "-$switch makes no .pkg"
+    }
+    foreach ($switch in 'PkgOnly', 'PackageOnly') {
+        $thrown = Invoke-PkgStep $switch
+        Assert-True (($script:packaged.Count -eq 2) -and -not $thrown) "-$switch makes a .pkg per architecture"
+    }
+    foreach ($switch in 'MsiOnly', 'NupkgOnly') {
+        $null = Invoke-PkgStep 'PackageOnly', $switch
+        Assert-True ($script:packaged.Count -eq 0) "-PackageOnly -$switch makes no .pkg"
+    }
+    $thrown = Invoke-PkgStep 'PkgOnly' 'x64'
+    Assert-True ("$thrown" -match 'x64') 'a .pkg that fails to build fails the build'
+    Assert-True ($script:packaged.Count -eq 2) 'the other architecture is still packaged'
 }
 finally {
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue

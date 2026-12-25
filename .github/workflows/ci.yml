@@ -47,6 +47,10 @@ jobs:
         shell: pwsh
         run: dotnet test tests/Cimian.Tests.csproj --configuration Release --no-build --logger "trx;LogFileName=test-results.trx" --results-directory TestResults -- RunConfiguration.TreatNoTestsAsError=true
 
+      - name: Test build and install scripts
+        shell: pwsh
+        run: .\tests\scripts\Test-BuildAndInstallScripts.ps1
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7

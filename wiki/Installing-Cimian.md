@@ -15,7 +15,6 @@ stamp, `yyyy.MM.dd.HHmm`, and the architecture follows it:
 | Windows Installer package | `CimianTools-<arch>-<yyyy.MM.dd.HHmm>.msi` |
 | NuGet package | `CimianTools-<arch>.<yy.M.d.HHmm>.nupkg` |
 | Raw binary archive | `CimianTools-<arch>-<yyyy.MM.dd.HHmm>.zip` |
-| cimipkg `.pkg` package | `CimianTools-<arch>-<yyyy.MM.dd.HHmm>.pkg` |
 
 `<arch>` is `x64` or `arm64`. The MSI is the supported way to install the client; it is
 built by `cimipkg` from the published binaries. The zip exists so repository automation
