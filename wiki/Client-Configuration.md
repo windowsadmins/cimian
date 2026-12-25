@@ -46,8 +46,10 @@ common configuration mistake: a misspelled or wrongly-cased key produces no
 error, no log line, and no effect. After any edit, confirm the result with
 `managedsoftwareupdate --show-config`.
 
-`SoftwareRepoURL` must be an `http://` or `https://` URL. No other scheme is
-supported — there is no `file://` and no UNC path support in the fetch path.
+`SoftwareRepoURL` must be an `http://` or `https://` URL. For testing only, it can also be a
+`file:///` URL naming a folder on the computer itself, such as `file:///C:/TestRepo`. The client
+reads nothing outside that folder. It runs as SYSTEM and installs what the folder says to, so do
+not use a folder that standard users can write to. UNC shares are not supported.
 
 ## Configuration keys
 

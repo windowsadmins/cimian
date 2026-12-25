@@ -84,8 +84,9 @@ two different URLs and one of them 404s.
 
 ## Serving the repo
 
-**Only HTTP and HTTPS are supported.** The client validates `SoftwareRepoURL` and rejects any
-other scheme, so `file://` paths, UNC shares and object-storage-native protocols such as `s3://`
+**Serve the repo over HTTP or HTTPS.** The client validates `SoftwareRepoURL` and rejects any
+other scheme, apart from a `file:///` folder on the computer itself, which is for
+[testing only](Client-Configuration). UNC shares and object-storage-native protocols such as `s3://`
 or `abfss://` cannot be used. Object storage works only when it is fronted by something that
 speaks plain HTTP GET over the same path layout.
 

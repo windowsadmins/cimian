@@ -44,8 +44,8 @@ configure one.
 
 ## HTTP versus HTTPS
 
-The client accepts `http` and `https` schemes and rejects every other one, so `file://`, UNC
-paths and object-storage-native schemes cannot be used at all.
+The client accepts `http` and `https` schemes, and a `file:///` folder on the computer itself
+for testing. UNC paths and object-storage-native schemes cannot be used at all.
 
 Over plain HTTP, everything above travels in clear text, and so does the credential: a Basic
 credential or a bearer token on an HTTP URL is transmitted in a header anyone on the path can
