@@ -57,9 +57,13 @@ public class UpdateEngine : IDisposable
     /// <summary>Opens the SelfServeManifest.yaml whose removals are consumed; tests open a temp file instead.</summary>
     internal Func<SelfServiceManifestService> CreateSelfServeManifestService { get; init; } = () => new SelfServiceManifestService();
 
-    public UpdateEngine(CimianConfig config)
+    // The file this run was started with, so a reload after preflight reads the same one.
+    private readonly string _configPath;
+
+    public UpdateEngine(CimianConfig config, string? configPath = null)
     {
         _config = config;
+        _configPath = configPath ?? CimianConfig.ConfigPath;
         _configService = new ConfigurationService();
         _manifestService = new ManifestService(config);
         _catalogService = new CatalogService(config);
@@ -401,7 +405,7 @@ public class UpdateEngine : IDisposable
 
                 // Reload configuration after preflight - preflight script may have updated config
                 // preflight sets SoftwareRepoURL, ClientIdentifier, etc.
-                _config = _configService.LoadConfig();
+                _config = _configService.LoadConfig(_configPath);
                 
                 // Command-line verbosity still outranks whatever the reload read
                 ConfigurationService.ApplyCommandLineVerbosity(_config, verbosity);
@@ -2137,7 +2141,7 @@ public class UpdateEngine : IDisposable
         string? clientIdentifierNow;
         try
         {
-            clientIdentifierNow = _configService.LoadConfig().ClientIdentifier;
+            clientIdentifierNow = _configService.LoadConfig(_configPath).ClientIdentifier;
         }
         catch (Exception ex)
         {
@@ -2880,7 +2884,7 @@ public class UpdateEngine : IDisposable
         LogInfo($"Verbosity Level: {_verbosity}");
         LogInfo($"Log Level: {(_verbosity >= 2 ? "DEBUG" : "INFO")}");
         LogInfo($"Working Directory: {Environment.CurrentDirectory}");
-        LogInfo($"Config Path: {CimianConfig.ConfigPath}");
+        LogInfo($"Config Path: {_configPath}");
         LogInfo($"Cache Path: {_config.CachePath}");
         LogInfo($"Software Repo URL: {_config.SoftwareRepoURL}");
         LogInfo($"Repository Format: {_config.DescribeRepoFormat()}");
