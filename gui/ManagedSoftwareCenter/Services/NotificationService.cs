@@ -115,7 +115,7 @@ public class NotificationService : INotificationService
     }
 
     /// <inheritdoc />
-    public void ShowInstallComplete(string itemName)
+    public void ShowInstallComplete(string itemName, string displayName)
     {
         try
         {
@@ -123,7 +123,7 @@ public class NotificationService : INotificationService
                 .AddArgument("action", "viewItem")
                 .AddArgument("item", itemName)
                 .AddText("Installation complete")
-                .AddText($"{itemName} has been installed successfully.");
+                .AddText($"{displayName} has been installed successfully.");
 
             AppNotificationManager.Default.Show(builder.BuildNotification());
 
@@ -136,7 +136,7 @@ public class NotificationService : INotificationService
     }
 
     /// <inheritdoc />
-    public void ShowInstallFailed(string itemName, string? errorMessage = null)
+    public void ShowInstallFailed(string itemName, string displayName, string? errorMessage = null)
     {
         try
         {
@@ -144,7 +144,7 @@ public class NotificationService : INotificationService
                 .AddArgument("action", "viewItem")
                 .AddArgument("item", itemName)
                 .AddText("Installation failed")
-                .AddText($"Failed to install {itemName}.");
+                .AddText($"Failed to install {displayName}.");
 
             if (!string.IsNullOrEmpty(errorMessage))
             {
@@ -158,6 +158,52 @@ public class NotificationService : INotificationService
         catch (Exception ex)
         {
             _logger?.LogError(ex, "Failed to show install failed notification");
+        }
+    }
+
+    /// <inheritdoc />
+    public void ShowRemoveComplete(string displayName)
+    {
+        try
+        {
+            // Opens Updates, not the item: a removed item may no longer have a page.
+            var builder = new AppNotificationBuilder()
+                .AddArgument("action", "viewUpdates")
+                .AddText("Removal complete")
+                .AddText($"{displayName} has been removed.");
+
+            AppNotificationManager.Default.Show(builder.BuildNotification());
+
+            _logger?.LogDebug("Showed removal complete notification: {Item}", displayName);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Failed to show removal complete notification");
+        }
+    }
+
+    /// <inheritdoc />
+    public void ShowRemoveFailed(string displayName, string? errorMessage = null)
+    {
+        try
+        {
+            var builder = new AppNotificationBuilder()
+                .AddArgument("action", "viewUpdates")
+                .AddText("Removal failed")
+                .AddText($"{displayName} could not be removed.");
+
+            if (!string.IsNullOrEmpty(errorMessage))
+            {
+                builder.AddText(errorMessage);
+            }
+
+            AppNotificationManager.Default.Show(builder.BuildNotification());
+
+            _logger?.LogDebug("Showed removal failed notification: {Item}", displayName);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Failed to show removal failed notification");
         }
     }
 

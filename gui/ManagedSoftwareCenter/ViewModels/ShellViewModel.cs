@@ -269,6 +269,11 @@ public partial class ShellViewModel : ObservableObject
         // Updates tab count = managed_installs (includes updates) + removals this session
         UpdatesCount = info.ManagedInstalls.Count + info.Removals.Count;
 
+        // Notifications name items as the lists do. Names are kept after an item
+        // leaves InstallInfo.yaml, as a removed one can.
+        foreach (var item in info.OptionalInstalls.Concat(info.ManagedInstalls).Concat(info.Removals))
+            _installResults.Remember(item.Name, item.DisplayName);
+
         // Collapse the sidebar when the catalog has no optional software to browse.
         IsUpdatesOnlyMode = AvailableCount == 0;
 
@@ -465,7 +470,7 @@ public partial class ShellViewModel : ObservableObject
 
             // Show completion notification. Not while a restart or sign-out is still
             // needed: "up to date" would be untrue, and would cover that notification.
-            // Nor after an install was announced: it would cover that, and be untrue
+            // Nor after an install or removal was announced: it would cover that, and be untrue
             // after a failure.
             if (!_restartOrLogoutPending && !_installResults.HasAnnounced)
                 _notificationService.ShowUpdatesAvailable(0); // "All up to date" if count is 0
