@@ -142,6 +142,23 @@ public class EngineRunFixTests : IDisposable
     }
 
     [Fact]
+    public void DiskSpace_UsesInstalledSizeWhenPresent()
+    {
+        const long mb = 1024 * 1024;
+        var withSize = new CatalogItem { Name = "A", InstalledSize = 2048, Installer = new() { Size = 10 * mb } };
+        var without = new CatalogItem { Name = "B", Installer = new() { Size = 10 * mb } };
+
+        Assert.Equal((10 + 2 + 100) * mb, UpdateEngine.RequiredDiskBytes(withSize));
+        Assert.Equal(20 * mb, UpdateEngine.RequiredDiskBytes(without));
+
+        var huge = new CatalogItem { Name = "Huge", Version = "1.0", InstalledSize = long.MaxValue, Installer = new() { Size = 1024 } };
+        var toInstall = new List<CatalogItem> { huge };
+        new UpdateEngine(Config()).DeferForDiskSpace(toInstall, new List<CatalogItem>());
+
+        Assert.Empty(toInstall);
+    }
+
+    [Fact]
     public void DiskSpace_DefersOnlyWhatDoesNotFit()
     {
         var huge = new CatalogItem { Name = "Huge", Version = "1.0", Installer = new() { Size = long.MaxValue / 4 } };

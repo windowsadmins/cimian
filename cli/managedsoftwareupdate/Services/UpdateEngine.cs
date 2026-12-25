@@ -3506,8 +3506,25 @@ public class UpdateEngine : IDisposable
     /// "Installed".
     /// </summary>
     /// <summary>
-    /// Defers installs and updates that need more room than the disk has: twice installer.size,
-    /// which is in bytes.
+    /// Room an item needs free. With installed_size (kilobytes): the download plus the installed
+    /// software plus 100 MB, as Munki counts it. Without it: twice installer.size (bytes).
+    /// </summary>
+    internal static long RequiredDiskBytes(CatalogItem item)
+    {
+        var download = Math.Max(item.Installer.Size ?? 0, 0);
+        const long margin = 100L * 1024 * 1024;
+
+        if (item.InstalledSize is > 0 and var installedKb)
+        {
+            var installed = Math.Min(installedKb, long.MaxValue / 4096) * 1024;
+            return Math.Min(download, long.MaxValue / 4) + installed + margin;
+        }
+
+        return Math.Min(download, long.MaxValue / 2) * 2;
+    }
+
+    /// <summary>
+    /// Defers installs and updates that need more room than the disk has.
     /// </summary>
     internal void DeferForDiskSpace(List<CatalogItem> toInstall, List<CatalogItem> toUpdate)
     {
@@ -3516,10 +3533,10 @@ public class UpdateEngine : IDisposable
             for (int i = list.Count - 1; i >= 0; i--)
             {
                 var item = list[i];
-                var size = item.Installer.Size ?? 0;
-                if (StatusService.HasSufficientDiskSpace(size, null, out var available)) continue;
+                var required = RequiredDiskBytes(item);
+                if (StatusService.HasSufficientDiskSpace(required, null, out var available)) continue;
 
-                var reason = $"Insufficient disk space (installer is {size / (1024 * 1024)}MB, needs twice that free, have {available / (1024 * 1024)}MB)";
+                var reason = $"Insufficient disk space (needs {required / (1024 * 1024)}MB free, have {available / (1024 * 1024)}MB)";
                 LogInfo($"Deferred: {item.Name} v{item.Version} ({reason})");
                 _sessionLogger?.LogStatusCheck(
                     item.Name, item.Version, "deferred",

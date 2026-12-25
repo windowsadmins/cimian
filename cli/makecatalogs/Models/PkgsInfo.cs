@@ -161,6 +161,10 @@ public class PkgsInfo
     [YamlMember(Alias = "minimum_os_version")]
     public string? MinOSVersion { get; set; }
 
+    /// <summary>Kilobytes on disk once installed, as in Munki.</summary>
+    [YamlMember(Alias = "installed_size")]
+    public long? InstalledSize { get; set; }
+
     [YamlMember(Alias = "maximum_os_version")]
     public string? MaxOSVersion { get; set; }
 

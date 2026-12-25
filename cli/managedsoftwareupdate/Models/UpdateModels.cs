@@ -503,6 +503,13 @@ public class CatalogItem
     [YamlMember(Alias = "installer_item_size")]
     public long? InstallerItemSize { get; set; }
 
+    /// <summary>
+    /// Room the software takes once installed, in kilobytes as in Munki. Used by the
+    /// free-space check when present.
+    /// </summary>
+    [YamlMember(Alias = "installed_size")]
+    public long? InstalledSize { get; set; }
+
     [YamlMember(Alias = "uninstaller")]
     public List<UninstallerInfo> Uninstaller { get; set; } = new();
 

@@ -2114,7 +2114,7 @@ if ($results.Count -gt 0) {{
     /// <summary>
     /// Checks if there's sufficient disk space for installation
     /// </summary>
-    /// <param name="requiredBytes">Required space in bytes (from package size)</param>
+    /// <param name="requiredBytes">Bytes that must be free</param>
     /// <param name="targetPath">Target installation path (defaults to C:\)</param>
     /// <param name="availableBytes">Output: available bytes on drive</param>
     /// <returns>True if sufficient space is available</returns>
@@ -2135,10 +2135,7 @@ if ($results.Count -gt 0) {{
             var driveInfo = new DriveInfo(driveLetter);
             availableBytes = driveInfo.AvailableFreeSpace;
 
-            // Require at least 2x the package size (for extraction, temp files, etc.)
-            var requiredWithBuffer = requiredBytes * 2;
-            
-            return availableBytes >= requiredWithBuffer;
+            return availableBytes >= requiredBytes;
         }
         catch
         {
