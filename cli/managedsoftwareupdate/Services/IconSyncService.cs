@@ -107,6 +107,10 @@ public class IconSyncService : IDisposable
         if (string.IsNullOrWhiteSpace(fileName))
             return null;
 
+        // As in Munki, an icon_name without an extension means the .png of that name.
+        if (!Path.HasExtension(fileName))
+            fileName += ".png";
+
         // Icons live flat in the icons directory — reject separators and traversal.
         if (fileName.Contains('/') || fileName.Contains('\\') || fileName.Contains(".."))
             return null;

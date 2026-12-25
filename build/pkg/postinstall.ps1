@@ -19,7 +19,7 @@ try {
     Write-Host "Verifying CimianTools executables..."
     $expected = @(
         'cimiwatcher.exe','managedsoftwareupdate.exe','cimitrigger.exe','cimistatus.exe',
-        'cimiimport.exe','cimipkg.exe','makecatalogs.exe','makepkginfo.exe','manifestutil.exe','repoclean.exe',
+        'cimiimport.exe','cimipkg.exe','makecatalogs.exe','makepkginfo.exe','manifestutil.exe','repoclean.exe','iconimporter.exe',
         'Managed Software Center.exe'
     )
     $missing = @()
