@@ -290,6 +290,7 @@ public class UpdateEngine : IDisposable
         // Create item filter service (Go parity: pkg/filter)
         var itemFilterService = new ItemFilterService(itemFilter);
         
+        _postflightStarted = false;
         _checkOnly = checkOnly;
         _installOnly = installOnly;
         _auto = auto;
@@ -1065,14 +1066,8 @@ public class UpdateEngine : IDisposable
             {
                 ConsoleLogger.Debug(ex.StackTrace ?? "");
             }
-            
-            // End session with failure
-            _sessionLogger?.EndSession("failed", new SessionLogSummary
-            {
-                TotalActions = 0,
-                Failures = 1,
-                PackagesHandled = new List<string>()
-            });
+
+            await FinishFailedRunAsync(skipPostflight, cancellationToken);
             return 1;
         }
         finally
@@ -1084,6 +1079,32 @@ public class UpdateEngine : IDisposable
             _sessionLogger?.Dispose();
         }
     }
+
+    /// <summary>
+    /// Ends a run that threw. As in Munki, postflight still runs, once, with the failure already
+    /// in sessions.json and events.json so the reporting client sends it. A cancelled run is
+    /// ended without it.
+    /// </summary>
+    internal async Task FinishFailedRunAsync(bool skipPostflight, CancellationToken cancellationToken)
+    {
+        var summary = new SessionLogSummary
+        {
+            TotalActions = 0,
+            Failures = 1,
+            PackagesHandled = new List<string>()
+        };
+
+        if (!_postflightStarted && !cancellationToken.IsCancellationRequested)
+        {
+            _sessionLogger?.RecordStatus("failed", summary);
+            _sessionLogger?.GenerateReportsNow();
+            await RunPostflightAfterReportsAsync(skipPostflight, cancellationToken);
+        }
+
+        _sessionLogger?.EndSession("failed", summary);
+    }
+
+    private bool _postflightStarted;
 
     /// <summary>For tests: what runs as the postflight script.</summary>
     internal Func<CancellationToken, Task<(bool Success, string Output)>>? PostflightRunner { get; set; }
@@ -1097,6 +1118,7 @@ public class UpdateEngine : IDisposable
     internal async Task RunPostflightAfterReportsAsync(bool skipPostflight, CancellationToken cancellationToken)
     {
         if (skipPostflight || _config.NoPostflight) return;
+        _postflightStarted = true;
 
         LogInfo("----------------------------------------------------------------------");
         LogInfo("POSTFLIGHT EXECUTION");
