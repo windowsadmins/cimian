@@ -117,6 +117,13 @@ public class CimianConfig
     [YamlMember(Alias = "AdditionalHttpHeadersHttpsOnly")]
     public bool AdditionalHttpHeadersHttpsOnly { get; set; }
 
+    /// <summary>
+    /// Connect straight to the repository, ignoring the proxy environment variables and the
+    /// Windows proxy settings. Munki's key of the same name.
+    /// </summary>
+    [YamlMember(Alias = "IgnoreSystemProxies")]
+    public bool IgnoreSystemProxies { get; set; }
+
     [YamlMember(Alias = "InstallerTimeout")]
     public int InstallerTimeout { get; set; } = 900; // 15 minutes default
 

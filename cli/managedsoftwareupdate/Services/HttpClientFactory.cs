@@ -23,7 +23,7 @@ public static class CimianHttpClientFactory
     /// </summary>
     public static HttpClient CreateHttpClient(CimianConfig config, TimeSpan? timeout = null)
     {
-        var handler = new HttpClientHandler();
+        var handler = CreateHandler(config);
 
         // SSL client certificate support
         if (config.UseClientCertificate)
@@ -77,6 +77,9 @@ public static class CimianHttpClientFactory
 
         return client;
     }
+
+    internal static HttpClientHandler CreateHandler(CimianConfig config) =>
+        new() { UseProxy = !config.IgnoreSystemProxies };
 
     /// <summary>
     /// The repository credential, or null when none is configured.
