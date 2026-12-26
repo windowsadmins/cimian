@@ -1289,7 +1289,8 @@ public class UpdateEngine : IDisposable
             
             if (!catalogMap.TryGetValue(key, out var catalogItem))
             {
-                if (item.IsSelfServeRemoval)
+                // A failed manifest may name the catalog that has it, so the request waits.
+                if (item.IsSelfServeRemoval && !_manifestService.FetchFailed)
                 {
                     DecideSelfServeRemoval(null, () => false, out var notInCatalog);
                     RecordSelfServeRemoval(item.Name, notInCatalog);
