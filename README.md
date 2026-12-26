@@ -1130,6 +1130,10 @@ Cimian can complement SCCM deployments:
 - **Compliance Reporting**: Built-in reporting for regulatory compliance
 - **Access Controls**: Role-based access control for administrative functions
 
+## Documentation
+
+The [wiki](https://github.com/windowsadmins/cimian/wiki) is published from the [`wiki/`](wiki) folder. Change a page there by pull request; edits made directly on the wiki are overwritten.
+
 ## License
 
 Cimian is distributed under the MIT License. See [LICENSE](LICENSE) for details.
