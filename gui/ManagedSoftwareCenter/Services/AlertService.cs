@@ -6,6 +6,21 @@ using Cimian.GUI.ManagedSoftwareCenter.Models;
 namespace Cimian.GUI.ManagedSoftwareCenter.Services;
 
 /// <summary>
+/// What every Remove button asks before it queues the removal.
+/// </summary>
+public static class RemovalAlerts
+{
+    public static Task<bool> ConfirmRemovalAsync(this IAlertService alerts, InstallableItem item) =>
+        RemovalPrompt.ConfirmAsync(
+            item.GetDisplayName(),
+            item.RemovalAlsoRemoves,
+            item.RemovalBlocked,
+            item.RemovalNeededBy,
+            alerts.ShowWarningAsync,
+            alerts.ShowInfoAsync);
+}
+
+/// <summary>
 /// Shows pre-install/uninstall/upgrade alert dialogs using WinUI 3 ContentDialog
 /// </summary>
 public class AlertService : IAlertService

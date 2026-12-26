@@ -184,6 +184,23 @@ Each item removed this way has its own result in `items.json`, with `status_reas
 `removed_dependent` or `removed_update`. A refused removal reports `Warning` with
 `removal_blocked` and the reason.
 
+## Removing from Managed Software Center
+
+Remove does not queue anything until the user has seen what goes with the item:
+
+- **Other items go with it.** A dialog names them by display name, with **Remove** and
+  **Cancel**.
+- **The removal would be refused**, because an install needs the item or something that
+  requires it cannot be removed. A dialog names what needs it and no removal is offered.
+- **Nothing else goes.** The removal is queued with no extra dialog.
+
+`managedsoftwareupdate` works this out with the
+same rules as the removal itself and writes it on the item's `optional_installs` record in
+`InstallInfo.yaml`, as `removal_also_removes`, `removal_blocked` and `removal_needed_by`, so the
+signed-in user needs no elevation. It is as current as the last run: something installed or
+chosen since then is not in the list until the next run. The removal run itself always applies
+the rules to the device as it is then.
+
 ## What runs around the removal
 
 1. Whatever has to go first, as above.

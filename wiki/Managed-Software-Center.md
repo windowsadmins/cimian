@@ -107,6 +107,11 @@ available), **Remove**, or **Cancel** for a request not yet carried out. Clickin
 The list contains optional installs only. Items an administrator mandates are not
 browseable here — a user cannot install or remove them from this page.
 
+Before **Remove** queues anything, on this page, an item's detail page or My Items, a dialog
+names the other installed items that will be removed with the chosen one, or says what needs it
+when it cannot be removed. See
+[Removing from Managed Software Center](Uninstalling-Software#removing-from-managed-software-center).
+
 ## Categories
 
 A read-only grid of category cards, each with a name and item count. Selecting one takes you

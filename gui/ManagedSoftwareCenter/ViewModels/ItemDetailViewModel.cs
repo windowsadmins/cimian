@@ -256,6 +256,10 @@ public partial class ItemDetailViewModel : ObservableObject
     {
         if (Item == null || !ShowRemoveButton) return;
 
+        // Name what goes with it, or say why it cannot be removed
+        if (!await _alertService.ConfirmRemovalAsync(Item))
+            return;
+
         // Check for pre-uninstall alert
         if (Item.PreuninstallAlert != null)
         {

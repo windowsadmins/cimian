@@ -63,6 +63,7 @@ public partial class MyItemsViewModel : ObservableObject
     private readonly ISelfServiceManifestService _selfServiceService;
     private readonly ITriggerService _triggerService;
     private readonly IIconService _iconService;
+    private readonly IAlertService _alertService;
 
     [ObservableProperty]
     public partial ObservableCollection<MyItem> Items { get; set; } = [];
@@ -83,12 +84,14 @@ public partial class MyItemsViewModel : ObservableObject
         IInstallInfoService installInfoService,
         ISelfServiceManifestService selfServiceService,
         ITriggerService triggerService,
-        IIconService iconService)
+        IIconService iconService,
+        IAlertService alertService)
     {
         _installInfoService = installInfoService;
         _selfServiceService = selfServiceService;
         _triggerService = triggerService;
         _iconService = iconService;
+        _alertService = alertService;
 
         _installInfoService.InstallInfoChanged += OnInstallInfoChanged;
     }
@@ -196,6 +199,10 @@ public partial class MyItemsViewModel : ObservableObject
     private async Task RemoveItemAsync(MyItem item)
     {
         if (item == null || string.IsNullOrWhiteSpace(item.Name)) return;
+
+        // Name what goes with it, or say why it cannot be removed
+        if (item.CatalogItem != null && !await _alertService.ConfirmRemovalAsync(item.CatalogItem))
+            return;
 
         if (item.CatalogItem != null)
         {

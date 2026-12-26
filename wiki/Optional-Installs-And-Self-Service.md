@@ -119,7 +119,9 @@ the work usually begins within seconds rather than waiting for the next schedule
 
 A user removing a self-service item adds the name to `managed_uninstalls` in
 `SelfServeManifest.yaml`. On the next run the optional entry is flipped to an uninstall and
-the client removes the software.
+the client removes the software. When other installed items depend on it, Managed Software
+Center names them first, or says what needs the item when the removal would be refused. See
+[Uninstalling Software](Uninstalling-Software#removing-from-managed-software-center).
 
 Removal only works if the item is actually removable. The Remove button appears when the
 catalog item is uninstallable, which means `uninstallable` is not set to `false` **and** the

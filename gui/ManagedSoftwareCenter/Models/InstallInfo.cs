@@ -239,6 +239,24 @@ public class InstallableItem : System.ComponentModel.INotifyPropertyChanged
     public List<string>? DependentItems { get; set; }
 
     /// <summary>
+    /// Other installed items that are removed with this one, by display name
+    /// </summary>
+    [YamlMember(Alias = "removal_also_removes")]
+    public List<string>? RemovalAlsoRemoves { get; set; }
+
+    /// <summary>
+    /// Whether a removal of this item would be refused
+    /// </summary>
+    [YamlMember(Alias = "removal_blocked")]
+    public bool RemovalBlocked { get; set; }
+
+    /// <summary>
+    /// Items that need this one, when its removal would be refused
+    /// </summary>
+    [YamlMember(Alias = "removal_needed_by")]
+    public List<string>? RemovalNeededBy { get; set; }
+
+    /// <summary>
     /// Applications that must be quit before installing
     /// </summary>
     [YamlMember(Alias = "blocking_applications")]
