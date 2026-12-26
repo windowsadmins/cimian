@@ -15,7 +15,7 @@ namespace Cimian.CLI.managedsoftwareupdate.Services;
 /// Coordinates all the other services to perform updates
 /// Migrated from Go cmd/managedsoftwareupdate/main.go
 /// </summary>
-public class UpdateEngine : IDisposable
+public partial class UpdateEngine : IDisposable
 {
     // ANSI color codes (matching Go logging colors)
     private const string ColorReset = "\x1b[0m";
@@ -3591,32 +3591,18 @@ public class UpdateEngine : IDisposable
         // Only administrator removals are left in this list on such a run.
         var requested = toUninstall.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        // What installs hold on to: each listed item this computer can have, with what it
-        // requires and its updates (Munki's processed_installs).
         HashSet<string> Held(Func<ManifestItem, bool> counts)
         {
-            var seeds = manifestItems
-                .Where(m => m.SourceManifest != "dependency" && counts(m))
-                .Where(m => !_absentManagedUpdates.ContainsKey(m.Name))
-                .Where(m => catalogMap.TryGetValue(m.Name.ToLowerInvariant(), out var cat)
-                    && IsEligibleForOsVersion(cat, out _, out _)
-                    && IsEligibleForAgentVersion(cat, out _, out _)
-                    && MeetsInstallableCondition(cat, out _, out _))
-                .Select(m => m.Name)
-                .ToList();
-            return seeds.Concat(CatalogService.BuildDependencyClosure(seeds, catalogMap))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var seeds = InstallSeeds(manifestItems, catalogMap, counts);
+            return WithRequirements(seeds, catalogMap);
         }
-
-        bool Installs(ManifestItem m) => m.Action?.ToLowerInvariant() is "install" or "update";
 
         // Munki processes managed_uninstalls before managed_updates and Self Service, so only
         // managed_installs holds an item against them. A Self Service removal comes last.
         var managed = Held(m => m.Action?.ToLowerInvariant() == "install" && !m.PromotedFromOptional);
         // A user's removal, and an automatic one, never takes what an administrator requires,
         // whether or not this computer meets that item's conditions today.
-        var mandatedSeeds = _mandatedNames.Concat(MandatedNames(manifestItems)).ToList();
-        var mandated = mandatedSeeds.Concat(CatalogService.BuildDependencyClosure(mandatedSeeds, catalogMap)).ToList();
+        var mandated = WithRequirements(MandatedSeeds(manifestItems), catalogMap);
         var anyInstall = Held(Installs);
         anyInstall.UnionWith(mandated);
         // Automatic removals are of items no manifest names, so what any listed item needs stays.
@@ -3708,6 +3694,33 @@ public class UpdateEngine : IDisposable
             }
         }
     }
+
+    private static bool Installs(ManifestItem m) => m.Action?.ToLowerInvariant() is "install" or "update";
+
+    /// <summary>The listed items this computer can have that <paramref name="counts"/> picks.</summary>
+    private List<string> InstallSeeds(
+        List<ManifestItem> manifestItems,
+        Dictionary<string, CatalogItem> catalogMap,
+        Func<ManifestItem, bool> counts) => manifestItems
+        .Where(m => m.SourceManifest != "dependency" && counts(m))
+        .Where(m => !_absentManagedUpdates.ContainsKey(m.Name))
+        .Where(m => catalogMap.TryGetValue(m.Name.ToLowerInvariant(), out var cat)
+            && IsEligibleForOsVersion(cat, out _, out _)
+            && IsEligibleForAgentVersion(cat, out _, out _)
+            && MeetsInstallableCondition(cat, out _, out _))
+        .Select(m => m.Name)
+        .ToList();
+
+    private List<string> MandatedSeeds(List<ManifestItem> manifestItems) =>
+        _mandatedNames.Concat(MandatedNames(manifestItems)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>
+    /// What installs hold on to: the seeds, what they require and their updates (Munki's
+    /// processed_installs).
+    /// </summary>
+    private static HashSet<string> WithRequirements(List<string> seeds, Dictionary<string, CatalogItem> catalogMap) =>
+        seeds.Concat(CatalogService.BuildDependencyClosure(seeds, catalogMap))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Holds back a removal while something that has to be removed before it is deferred.
@@ -4337,6 +4350,8 @@ public class UpdateEngine : IDisposable
                         break;
                 }
             }
+
+            AddRemovalPreviews(info, manifestItems, catalogMap);
 
             // Populate featured items from manifest service
             if (_manifestService.FeaturedItems.Count > 0)

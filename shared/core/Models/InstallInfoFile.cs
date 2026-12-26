@@ -45,6 +45,21 @@ public class InstallInfoFile
 /// </summary>
 public class InstallInfoItem
 {
+    /// <summary>
+    /// Display names of the other installed items a Self Service removal of this one takes
+    /// with it.
+    /// </summary>
+    [YamlMember(Alias = "removal_also_removes")]
+    public List<string>? RemovalAlsoRemoves { get; set; }
+
+    /// <summary>Set when a Self Service removal of this item would be refused.</summary>
+    [YamlMember(Alias = "removal_blocked")]
+    public bool? RemovalBlocked { get; set; }
+
+    /// <summary>Display names of the items that need this one, when its removal is refused.</summary>
+    [YamlMember(Alias = "removal_needed_by")]
+    public List<string>? RemovalNeededBy { get; set; }
+
     [YamlMember(Alias = "name")]
     public string Name { get; set; } = string.Empty;
 

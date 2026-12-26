@@ -30,6 +30,7 @@
     <Compile Include="..\gui\ManagedSoftwareCenter\Models\ProgressMessage.cs" Link="ManagedSoftwareCenter\ProgressMessage.cs" />
     <Compile Include="..\gui\ManagedSoftwareCenter\Services\INotificationService.cs" Link="ManagedSoftwareCenter\INotificationService.cs" />
     <Compile Include="..\gui\ManagedSoftwareCenter\Services\InstallResultNotifier.cs" Link="ManagedSoftwareCenter\InstallResultNotifier.cs" />
+    <Compile Include="..\gui\ManagedSoftwareCenter\Services\RemovalPrompt.cs" Link="ManagedSoftwareCenter\RemovalPrompt.cs" />
     <Compile Include="..\gui\ManagedSoftwareCenter\Services\BlockingAppsPrompt.cs" Link="ManagedSoftwareCenter\BlockingAppsPrompt.cs" />
   </ItemGroup>
 

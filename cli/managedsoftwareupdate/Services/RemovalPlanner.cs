@@ -41,6 +41,9 @@ internal sealed class RemovalPlanner(
     /// <summary>Items that are not removed, with the reason.</summary>
     public Dictionary<string, string> Refusals { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>For an item refused because of a dependent, that dependent.</summary>
+    public Dictionary<string, CatalogItem> Blockers { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <param name="item">The item to remove.</param>
     /// <param name="held">Names that an install holds on this machine.</param>
     public bool Add(CatalogItem item, ISet<string> held) => Visit(item, held, null, null);
@@ -60,8 +63,9 @@ internal sealed class RemovalPlanner(
 
             var removal = new PlannedRemoval(item, reason, reasonCode);
             var mark = Removals.Count;
-            bool Withdraw(string why)
+            bool Withdraw(CatalogItem blocker, string why)
             {
+                Blockers[item.Name] = blocker;
                 foreach (var planned in Removals.Skip(mark)) _planned.Remove(planned.Item.Name);
                 Removals.RemoveRange(mark, Removals.Count - mark);
                 return Refuse(item, why);
@@ -88,15 +92,15 @@ internal sealed class RemovalPlanner(
             {
                 var found = Find(dependent);
                 if (found.Error != null)
-                    return Withdraw($"could not tell whether {dependent.Name}, which requires it, is installed: {found.Error}");
+                    return Withdraw(dependent, $"could not tell whether {dependent.Name}, which requires it, is installed: {found.Error}");
                 if (!found.Installed) continue;
                 if (StatusService.IsCimianPackage(dependent))
-                    return Withdraw($"{dependent.Name}, which is Cimian itself, requires it");
+                    return Withdraw(dependent, $"{dependent.Name}, which is Cimian itself, requires it");
                 if (Unasked(dependent))
-                    return Withdraw($"{dependent.Name} requires it, and {FetchFailedWhy}");
+                    return Withdraw(dependent, $"{dependent.Name} requires it, and {FetchFailedWhy}");
                 if (!Visit(dependent, held, $"Removed because it requires {item.Name}",
                         Cimian.Core.Models.StatusReasonCode.RemovedDependent))
-                    return Withdraw($"{dependent.Name} requires it and cannot be removed: {Refusals[dependent.Name]}");
+                    return Withdraw(dependent, $"{dependent.Name} requires it and cannot be removed: {Refusals[dependent.Name]}");
                 if (_planned.ContainsKey(dependent.Name)) removal.WaitsFor.Add(dependent.Name);
             }
 
@@ -104,7 +108,7 @@ internal sealed class RemovalPlanner(
             {
                 if (StatusService.IsCimianPackage(update) || !Find(update).Installed) continue;
                 if (Unasked(update))
-                    return Withdraw($"{update.Name} is an update for it, and {FetchFailedWhy}");
+                    return Withdraw(update, $"{update.Name} is an update for it, and {FetchFailedWhy}");
                 Visit(update, held, $"Removed because it is an update for {item.Name}",
                     Cimian.Core.Models.StatusReasonCode.RemovedUpdate);
                 if (_planned.ContainsKey(update.Name)) removal.WaitsFor.Add(update.Name);
@@ -112,6 +116,7 @@ internal sealed class RemovalPlanner(
 
             _planned[item.Name] = removal;
             Refusals.Remove(item.Name);
+            Blockers.Remove(item.Name);
             Removals.Add(removal);
             return true;
         }

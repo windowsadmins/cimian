@@ -237,6 +237,10 @@ public partial class SoftwareViewModel : ObservableObject
     [RelayCommand]
     private async Task RemoveItemAsync(InstallableItem item)
     {
+        // Name what goes with it, or say why it cannot be removed
+        if (!await _alertService.ConfirmRemovalAsync(item))
+            return;
+
         // Check for pre-uninstall alert
         if (item.PreuninstallAlert != null)
         {
