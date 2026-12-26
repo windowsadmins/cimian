@@ -134,6 +134,9 @@ client drops the name from `SelfServeManifest.yaml` so it is not re-queued every
 failed removal is kept and retried on the next run. The item stays on the Software page,
 back in its "not installed" state, so the user can install it again.
 
+When a manifest could not be fetched, a removal request for an item that looks as if it is not
+offered, or is in no loaded catalog, is kept and checked again on the next run.
+
 ## Precedence: administrator intent always wins
 
 The merge classifies server-side actions as *presence-mandating* — `managed_installs`,

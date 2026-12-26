@@ -909,7 +909,8 @@ public class ManifestService : IDisposable
                     StringComparer.OrdinalIgnoreCase);
                 var firstSeen = SelfServiceSeenStore.Load();
                 if (SelfServiceRequests.Ingest(SelfServiceDropDir, selfServe, offered, firstSeen,
-                        DateTime.UtcNow, message => ConsoleLogger.Info($"    SelfServe: {message}")))
+                        DateTime.UtcNow, message => ConsoleLogger.Info($"    SelfServe: {message}"),
+                        keepUnofferedRemovals: FetchFailed))
                 {
                     await svc.SaveAsync(selfServe);
                 }
@@ -1000,7 +1001,7 @@ public class ManifestService : IDisposable
             var matches = items.Where(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase)).ToList();
             if (matches.Count == 0)
             {
-                RefuseSelfServeRemoval(name, "it is not offered to this device");
+                RefuseUnofferedSelfServeRemoval(name, "it is not offered to this device");
             }
             else if (!matches.Any(IsPresenceMandating))
             {
@@ -1035,7 +1036,7 @@ public class ManifestService : IDisposable
                     }
                     else
                     {
-                        RefuseSelfServeRemoval(name, "it is not offered as an optional install");
+                        RefuseUnofferedSelfServeRemoval(name, "it is not offered as an optional install");
                     }
                 }
             }
@@ -1055,6 +1056,16 @@ public class ManifestService : IDisposable
     public IReadOnlyDictionary<string, string> RefusedSelfServeRemovals => _refusedSelfServeRemovals;
 
     private readonly Dictionary<string, string> _refusedSelfServeRemovals = new(StringComparer.OrdinalIgnoreCase);
+
+    // The manifest that offers the item may be the one that failed, so the request stays
+    // in SelfServeManifest.yaml for a run that has them all.
+    private void RefuseUnofferedSelfServeRemoval(string name, string reason)
+    {
+        if (FetchFailed)
+            ConsoleLogger.Info($"SelfServe: keeping removal request for {name}: a manifest could not be fetched");
+        else
+            RefuseSelfServeRemoval(name, reason);
+    }
 
     private void RefuseSelfServeRemoval(string name, string reason)
     {

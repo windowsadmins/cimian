@@ -178,13 +178,14 @@ public static class SelfServiceRequests
     /// <see cref="MaxRequestsPerFile"/> requests, or that is a link, has a second name, is
     /// larger than <see cref="TriggerRequests.MaxRequestBytes"/> or does not parse, is
     /// refused whole. Install and remove requests for items not in <paramref name="offered"/>
-    /// (this device's optional_installs) are dropped, and the manifest stops growing at
+    /// (this device's optional_installs) are dropped, except removals when
+    /// <paramref name="keepUnofferedRemovals"/> is set, and the manifest stops growing at
     /// <see cref="MaxManifestEntries"/>. Cancels always apply. What was dropped is logged
     /// by count and owner, never by content.</para>
     /// </remarks>
     /// <returns>True when the manifest changed.</returns>
     public static bool Ingest(string dropDir, SelfServiceManifest manifest, ISet<string> offered,
-        IDictionary<string, DateTime> firstSeen, DateTime now, Action<string> log)
+        IDictionary<string, DateTime> firstSeen, DateTime now, Action<string> log, bool keepUnofferedRemovals = false)
     {
         if (!Directory.Exists(dropDir)) return false;
 
@@ -236,7 +237,8 @@ public static class SelfServiceRequests
             }
             else
             {
-                var kept = requests.Where(r => r.Action == Cancel || offered.Contains(r.Item)).ToList();
+                var kept = requests.Where(r => r.Action == Cancel || offered.Contains(r.Item)
+                    || (keepUnofferedRemovals && r.Action == Remove)).ToList();
                 if (kept.Count < requests.Count)
                 {
                     log($"Dropped {requests.Count - kept.Count} Self Service request(s) from {owner} for items not offered to this device");
